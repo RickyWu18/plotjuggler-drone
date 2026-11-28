@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "log_metadata.hpp"
 #include "pj_drone_core/ardupilot/log_tools.hpp"
 #include "pj_drone_core/ardupilot/parser.hpp"
 #include "pj_drone_core/ardupilot/vehicle.hpp"
@@ -28,6 +29,12 @@ class ArdupilotDialog : public PJ::DialogPluginTyped {
   /// built-in tables.
   const pj_drone::ardupilot::ModeOverrides& modeOverrides() const {
     return mode_overrides_;
+  }
+
+  /// The user's log-message descriptions; null when no file is chosen or it could not be read, in which case the
+  /// built-in descriptions of the log's vehicle are used.
+  const pj_drone::ardupilot::LogMetadata* userLogMetadata() const {
+    return log_metadata_path_.empty() || !log_metadata_error_.empty() ? nullptr : &log_metadata_;
   }
 
   /// The dialog's settings as config JSON, with `filepath` as the log path (the source's, which may be newer than the
@@ -57,6 +64,8 @@ class ArdupilotDialog : public PJ::DialogPluginTyped {
   void refilterParameters();
   void setModeConfig(const std::string& path);
   std::string modeConfigText() const;
+  void setLogMetadata(const std::string& path);
+  std::string logMetadataText() const;
 
   std::string filepath_;
   std::string scanned_path_;
@@ -66,6 +75,11 @@ class ArdupilotDialog : public PJ::DialogPluginTyped {
   std::string mode_config_path_;
   std::string mode_config_error_;  // why mode_config_path_ was not used; empty when it was
   pj_drone::ardupilot::ModeOverrides mode_overrides_;
+
+  std::string log_metadata_path_;
+  std::string log_metadata_error_;  // why log_metadata_path_ was not used; empty when it was
+  pj_drone::ardupilot::LogMetadata log_metadata_;
+  pj_drone::ardupilot::VehicleType vehicle_ = pj_drone::ardupilot::VehicleType::kUnknown;  // of the scanned log
 
   std::vector<pj_drone::ardupilot::Parameter> params_;
   std::vector<pj_drone::ardupilot::EmbeddedFile> files_;

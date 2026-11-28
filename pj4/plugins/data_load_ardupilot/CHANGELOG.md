@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Messages and fields have a `description`, which PlotJuggler shows as a tooltip in the dataset list. It comes from the
+  ArduPilot logger metadata (`LogMessages.json`, generated upstream from the `@LoggerMessage` comments of the
+  firmware source). Built-in copies for Copter, Plane, Rover and Sub (Heli uses Copter's) are chosen by the vehicle type
+  found in the log; a log of another vehicle gets none. A message or field the metadata does not know is left
+  without one.
+- The dialog has a "Log message descriptions" file (JSON or XML, the `LogMessages.json` / `LogMessages.xml` of
+  `firmware.ardupilot.org/<vehicle>/<version>/__METADATA__/`) that replaces the built-in descriptions. An unusable file
+  is reported in the dialog and the built-in descriptions are used. The path is saved with the plugin config. Format:
+  `docs/log_messages.md`.
+- The Loader Settings tab shows the ArduPilot commit the descriptions come from ("Description built from <8-character
+  hash>"), and the full commit is stored in the dataset metadata as `log_messages_git_sha`.
+
+### Changed
+- Built against `plotjuggler_sdk` 1.2.0 (field and topic metadata). `min_sdk_required` is unchanged: a host without the
+  metadata slots loads the log as before, only without descriptions.
+
 ## [1.2.0] - 2026-11-26
 
 ### Changed

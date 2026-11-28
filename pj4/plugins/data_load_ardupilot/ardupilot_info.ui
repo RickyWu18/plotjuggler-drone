@@ -319,6 +319,65 @@
         </widget>
        </item>
        <item>
+        <widget class="QGroupBox" name="groupLogMetadata">
+         <property name="title">
+          <string>Log message descriptions</string>
+         </property>
+         <layout class="QHBoxLayout" name="logMetadataLayout">
+          <item>
+           <layout class="QVBoxLayout" name="logMetadataTextLayout">
+            <property name="sizeConstraint">
+             <enum>QLayout::SetNoConstraint</enum>
+            </property>
+            <item>
+             <widget class="QLabel" name="labelLogMetadataFile">
+              <property name="text">
+               <string>No file selected</string>
+              </property>
+              <property name="wordWrap">
+               <bool>true</bool>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="labelLogMetadata">
+              <property name="text">
+               <string>Built-in descriptions, chosen by the vehicle of the log</string>
+              </property>
+              <property name="wordWrap">
+               <bool>true</bool>
+              </property>
+              <property name="styleSheet">
+               <string notr="true">color: gray;</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item alignment="Qt::AlignBottom">
+           <widget class="QPushButton" name="btnLogMetadata">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Fixed" vsizetype="Fixed"/>
+            </property>
+            <property name="text">
+             <string>Choose...</string>
+            </property>
+           </widget>
+          </item>
+          <item alignment="Qt::AlignBottom">
+           <widget class="QPushButton" name="btnLogMetadataClear">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Fixed" vsizetype="Fixed"/>
+            </property>
+            <property name="text">
+             <string>Clear</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
         <spacer name="settingsSpacer">
          <property name="orientation">
           <enum>Qt::Vertical</enum>
