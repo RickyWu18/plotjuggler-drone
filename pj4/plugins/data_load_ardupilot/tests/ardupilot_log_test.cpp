@@ -8,8 +8,8 @@
 
 namespace {
 
-using ardupilot_detail::buildLogs;
 using ardupilot_detail::logLevelOf;
+using ardupilot_detail::toLog;
 using Level = PJ::sdk::Log::Level;
 
 TEST(ArdupilotLog, SeverityMapsToLevel) {
@@ -24,29 +24,25 @@ TEST(ArdupilotLog, SeverityMapsToLevel) {
   EXPECT_EQ(logLevelOf(8), Level::kInfo);
 }
 
-TEST(ArdupilotLog, OneLogPerMessageWithEmptySource) {
-  const auto logs = buildLogs({{1000, "PreArm: Compass", -1}, {2000, "Battery failsafe", 3}});
+TEST(ArdupilotLog, MessageBecomesLogWithEmptySource) {
+  const auto info = toLog({1000, "PreArm: Compass", -1});
+  EXPECT_EQ(info.timestamp_ns, 1000);
+  EXPECT_EQ(info.message, "PreArm: Compass");
+  EXPECT_EQ(info.level, Level::kInfo);
 
-  ASSERT_EQ(logs.size(), 2u);
-  EXPECT_EQ(logs[0].timestamp_ns, 1000);
-  EXPECT_EQ(logs[0].message, "PreArm: Compass");
-  EXPECT_EQ(logs[0].level, Level::kInfo);
-  EXPECT_EQ(logs[1].level, Level::kError);
-  EXPECT_TRUE(logs[1].category.empty());
-  EXPECT_TRUE(logs[1].source.empty());
+  const auto error = toLog({2000, "Battery failsafe", 3});
+  EXPECT_EQ(error.level, Level::kError);
+  EXPECT_TRUE(error.category.empty());
+  EXPECT_TRUE(error.source.empty());
 }
 
 TEST(ArdupilotLog, LogSurvivesTheCodec) {
-  const auto logs = buildLogs({{1000, "Battery failsafe", 3}});
-  const auto bytes = PJ::serializeLog(logs[0]);
+  const auto log = toLog({1000, "Battery failsafe", 3});
+  const auto bytes = PJ::serializeLog(log);
   const auto decoded = PJ::deserializeLog(bytes.data(), bytes.size());
 
   ASSERT_TRUE(decoded);
-  EXPECT_EQ(*decoded, logs[0]);
-}
-
-TEST(ArdupilotLog, EmptyInputGivesNoLogs) {
-  EXPECT_TRUE(buildLogs({}).empty());
+  EXPECT_EQ(*decoded, log);
 }
 
 }  // namespace

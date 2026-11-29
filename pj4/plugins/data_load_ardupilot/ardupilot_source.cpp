@@ -114,26 +114,29 @@ class ArdupilotSource : public PJ::FileSourceBase {
     if (series.empty()) {
       return;
     }
-    const PJ::sdk::SourceObjectWriteHostView* objects = objectWriteHost();
-    const PJ::Status status = objects == nullptr ? PJ::unexpected(std::string("host cannot store plot markers"))
-                                                 : ardupilot_detail::publishMarkers(writeHost(), *objects, series);
-    if (!status) {
-      runtimeHost().reportMessage(PJ::DataSourceMessageLevel::kWarning, "ArduPilot markers: " + status.error());
-    }
+    publishView("markers", [&](const PJ::sdk::SourceObjectWriteHostView& objects) {
+      return ardupilot_detail::publishMarkers(writeHost(), objects, series);
+    });
   }
 
   /// Publishes the MSG messages as Log objects for PlotJuggler's Log widget. Like the markers, they are an extra view
-  /// of data that is already imported: a host that cannot take them is reported, never an import error.
+  /// of data that is already imported.
   void publishLogs(const ap::Parser& parser) {
-    const std::vector<PJ::sdk::Log> logs = ardupilot_detail::buildLogs(parser.logMessages());
-    if (logs.empty()) {
-      return;
-    }
+    publishView("log messages", [&](const PJ::sdk::SourceObjectWriteHostView& objects) {
+      return ardupilot_detail::publishLogs(objects, parser.logMessages());
+    });
+  }
+
+  /// Runs `publish` against the host's object store. A host that has none, or refuses, only loses this extra view: the
+  /// failure is reported as a warning, never an import error.
+  template <typename Publish>
+  void publishView(const char* label, Publish&& publish) {
     const PJ::sdk::SourceObjectWriteHostView* objects = objectWriteHost();
-    const PJ::Status status = objects == nullptr ? PJ::unexpected(std::string("host cannot store log objects"))
-                                                 : ardupilot_detail::publishLogs(*objects, logs);
+    const PJ::Status status =
+        objects == nullptr ? PJ::unexpected(std::string("host cannot store objects")) : publish(*objects);
     if (!status) {
-      runtimeHost().reportMessage(PJ::DataSourceMessageLevel::kWarning, "ArduPilot log messages: " + status.error());
+      runtimeHost().reportMessage(
+          PJ::DataSourceMessageLevel::kWarning, std::string("ArduPilot ") + label + ": " + status.error());
     }
   }
 
