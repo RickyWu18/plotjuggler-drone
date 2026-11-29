@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-29
+
 ### Added
 - The MSG messages of the log are also published as Log objects (topic `_views/messages`), so PlotJuggler's Log widget
   (PlotJuggler 4.2.0 and later) lists them. The level follows the MAV_SEVERITY of the message (Info when the log
@@ -24,6 +26,9 @@
 - The "Append units to series names" option and its `show_units` config key. Series names are now always the plain
   field name (`Roll`, not `Roll(deg)`); a saved `show_units` is ignored. Layouts that refer to `Roll(deg)`-style
   names need the plain names.
+
+### Fixed
+- Multi-instance messages whose instance column is labelled `Inst` (as in recent firmware, e.g. `BAT`) are split into one topic per instance, like those labelled `I` or `Instance`.
 
 ### Changed
 - Built against `plotjuggler_sdk` 1.2.0 (field and topic metadata). `min_sdk_required` is unchanged: a host without the
