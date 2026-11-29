@@ -16,6 +16,7 @@
 #include <stdexcept>
 
 #include "ardupilot_info_dialog.h"
+#include "pj_drone_core/ardupilot/log_metadata.hpp"
 #include "pj_drone_core/ardupilot/parser.hpp"
 #include "pj_drone_core/io/mapped_file.hpp"
 #include "plot_map_sink.h"
@@ -30,7 +31,6 @@ const std::vector<const char*>& DataLoadArdupilot::compatibleFileExtensions() co
 
 bool DataLoadArdupilot::readDataFromFile(PJ::FileLoadInfo* info, PJ::PlotDataMapRef& dest) {
   QSettings pref("DataLoadArdupilot", "settings");
-  bool show_units = pref.value("show_units", false).toBool();
   bool load_files = pref.value("load_files", true).toBool();
   bool official_compat = pref.value("official_compat", false).toBool();
 
@@ -38,17 +38,14 @@ bool DataLoadArdupilot::readDataFromFile(PJ::FileLoadInfo* info, PJ::PlotDataMap
     QDialog dlg;
     dlg.setWindowTitle("ArduPilot Load Settings");
     auto* layout = new QVBoxLayout(&dlg);
-    auto* cb_units = new QCheckBox("Append units to series names (e.g. Roll \xe2\x86\x92 Roll(deg))", &dlg);
     auto* cb_files = new QCheckBox("Load embedded FILE messages (may be slow for large logs)", &dlg);
     auto* cb_official = new QCheckBox(
         "Use official ArduPilot plugin naming format\n"
         "(leading slash and # before instance: ATT/0/Roll \xe2\x86\x92 /ATT/#0/Roll)",
         &dlg);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-    cb_units->setChecked(show_units);
     cb_files->setChecked(load_files);
     cb_official->setChecked(official_compat);
-    layout->addWidget(cb_units);
     layout->addWidget(cb_files);
     layout->addWidget(cb_official);
     layout->addWidget(buttons);
@@ -57,10 +54,8 @@ bool DataLoadArdupilot::readDataFromFile(PJ::FileLoadInfo* info, PJ::PlotDataMap
     if (dlg.exec() != QDialog::Accepted) {
       return false;
     }
-    show_units = cb_units->isChecked();
     load_files = cb_files->isChecked();
     official_compat = cb_official->isChecked();
-    pref.setValue("show_units", show_units);
     pref.setValue("load_files", load_files);
     pref.setValue("official_compat", official_compat);
   }
@@ -97,7 +92,7 @@ bool DataLoadArdupilot::readDataFromFile(PJ::FileLoadInfo* info, PJ::PlotDataMap
   QElapsedTimer load_timer;   // total load time for Debug tab
   parse_timer.start();
   load_timer.start();
-  PlotMapSink sink(dest, show_units, official_compat);
+  PlotMapSink sink(dest, official_compat);
 
   ap::ParserOptions options;
   options.load_files = load_files;
@@ -118,6 +113,11 @@ bool DataLoadArdupilot::readDataFromFile(PJ::FileLoadInfo* info, PJ::PlotDataMap
   if (parser.result() != ap::Parser::Result::kOk) {
     dest.clear();  // the sink writes through: partial data may already be in dest
     return false;
+  }
+
+  // Descriptions and units are a convenience on top of the imported data: a vehicle without built-in ones is skipped.
+  if (const ap::LogMetadata* metadata = ap::builtinLogMetadata(parser.vehicle().type)) {
+    sink.describe(*metadata);
   }
 
   ApLoadStats stats;
