@@ -115,7 +115,7 @@ class PlotMapSink : public pj_drone::ardupilot::SampleSink {
   // One column per delivered field: a numeric or a string series.
   using Column = std::variant<PJ::PlotData*, PJ::StringSeries*>;
   struct Group {
-    std::string name;                     // as declared by the parser, "GPS/0" for an instance of message GPS
+    std::string name;  // as declared by the parser, "GPS/0" for an instance of message GPS
     std::vector<Column> series;
     std::vector<std::string> field_names;  // the name the log gives series[i]
     std::vector<std::string> log_units;    // the unit the log gives series[i]; empty when it gives none

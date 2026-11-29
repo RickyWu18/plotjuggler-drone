@@ -104,7 +104,7 @@ class HostSink : public ap::SampleSink {
           group.columns.push_back(i);
           group.handles.push_back(*handle);
           group.field_names.push_back(fields[i].name);
-        group.log_units.push_back(fields[i].unit);
+          group.log_units.push_back(fields[i].unit);
         }
       }
     }

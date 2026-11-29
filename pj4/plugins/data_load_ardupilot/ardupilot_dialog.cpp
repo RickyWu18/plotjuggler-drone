@@ -47,9 +47,7 @@ std::string ArdupilotDialog::saveConfig() const {
 
 std::string ArdupilotDialog::configJson(const std::string& filepath) const {
   return nlohmann::json{
-      {"filepath", filepath},
-      {"mode_config", mode_config_path_},
-      {"log_metadata", log_metadata_path_}}
+      {"filepath", filepath}, {"mode_config", mode_config_path_}, {"log_metadata", log_metadata_path_}}
       .dump();
 }
 

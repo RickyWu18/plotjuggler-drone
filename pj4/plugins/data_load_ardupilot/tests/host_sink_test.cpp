@@ -102,7 +102,8 @@ class HostSinkDescribeTest : public ::testing::Test {
   static LogMetadata metadata() {
     LogMetadata data;
     data.messages["ATT"].description = "Canonical attitude";
-    data.messages["ATT"].fields = {{"Roll", {"achieved roll", "deg"}}, {"Pitch", {"", ""}}, {"Yaw", {"", "degheading"}}};
+    data.messages["ATT"].fields = {
+        {"Roll", {"achieved roll", "deg"}}, {"Pitch", {"", ""}}, {"Yaw", {"", "degheading"}}};
     data.messages["GPS"].description = "GPS data";
     data.messages["GPS"].fields = {{"Lat", {"latitude", "deg"}}};
     return data;
