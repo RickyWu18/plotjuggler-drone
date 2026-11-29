@@ -58,8 +58,9 @@ A file with any error is rejected as a whole. For the full rules see
 
 Messages and fields get a description, and fields a unit, that PlotJuggler shows as a tooltip in the dataset list. The
 unit is the one the log declares; when the log gives none, the unit from the descriptions is used. Series names never
-carry the unit. By default the descriptions come from those built into the plugin, picked by the vehicle type found in the log (Copter, Plane, Rover, Sub;
-Heli uses Copter's). Choose a file here to use other descriptions, for example those of the firmware version you fly.
+carry the unit. By default the descriptions come from those built into the plugin, picked by the vehicle type found
+in the log (Copter, Plane, Rover, Sub; Heli uses Copter's). Choose a file here to use other descriptions, for example
+those of the firmware version you fly.
 
 - **Choose...** opens a file picker; **Clear** goes back to the built-in descriptions.
 - Accepted files: the `LogMessages.json` or `LogMessages.xml` published by ArduPilot, see

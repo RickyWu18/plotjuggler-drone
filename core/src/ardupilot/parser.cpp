@@ -72,7 +72,7 @@ void Parser::parse() {
     result_ = Result::kSinkError;
   }
   if (sink_ && result_ != Result::kSinkError) {
-    log_metadata_ = options_.log_metadata ? options_.log_metadata : builtinLogMetadata(vehicle().type);
+    log_metadata_ = chooseLogMetadata(options_.log_metadata, vehicle().type);
     if (log_metadata_) {
       deferred_descriptions_.flush(*sink_, *log_metadata_);
     }

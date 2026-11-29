@@ -331,28 +331,33 @@ std::string ArdupilotDialog::modeConfigText() const {
 void ArdupilotDialog::setLogMetadata(const std::string& path) {
   log_metadata_path_ = path;
   log_metadata_error_.clear();
-  log_metadata_ = {};
+  log_metadata_.reset();
   if (path.empty()) {
     return;
   }
   // A file that cannot be used is reported in the dialog and the import falls back to the built-in descriptions.
   auto result = loadLogMetadata(pathFromUtf8(path));
-  log_metadata_error_ = std::move(result.error);
-  log_metadata_ = std::move(result.metadata);
+  if (result.error.empty()) {
+    log_metadata_ = std::move(result.metadata);
+  } else {
+    log_metadata_error_ = std::move(result.error);
+  }
 }
 
 std::string ArdupilotDialog::logMetadataText() const {
   const auto commit = [](const ap::LogMetadata& metadata) {
     return metadata.git_sha.empty() ? std::string() : "\nDescription built from " + metadata.git_sha.substr(0, 8);
   };
-  if (!log_metadata_path_.empty()) {
-    if (log_metadata_error_.empty()) {
-      return std::to_string(log_metadata_.messages.size()) + " message(s) loaded" + commit(log_metadata_);
-    }
+  if (!log_metadata_error_.empty()) {
     return "Not used (" + log_metadata_error_ + "), built-in descriptions only";
   }
-  if (const ap::LogMetadata* builtin = ap::builtinLogMetadata(vehicle_)) {
-    return std::string("Built-in descriptions for ") + ap::vehicleName(vehicle_) + commit(*builtin);
+  // The same choice the import makes (see ParserOptions::log_metadata), for the log scanned so far.
+  const ap::LogMetadata* used = ap::chooseLogMetadata(userLogMetadata(), vehicle_);
+  if (used != nullptr && used == userLogMetadata()) {
+    return std::to_string(used->messages.size()) + " message(s) loaded" + commit(*used);
+  }
+  if (used != nullptr) {
+    return std::string("Built-in descriptions for ") + ap::vehicleName(vehicle_) + commit(*used);
   }
   return filepath_.empty()
              ? "Built-in descriptions, chosen by the vehicle of the log"

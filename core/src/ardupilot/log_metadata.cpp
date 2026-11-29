@@ -75,6 +75,10 @@ const LogMetadata* builtinLogMetadata(VehicleType vehicle) {
   return nullptr;
 }
 
+const LogMetadata* chooseLogMetadata(const LogMetadata* user, VehicleType vehicle) {
+  return user != nullptr ? user : builtinLogMetadata(vehicle);
+}
+
 void DeferredDescriptions::add(size_t group, std::string message, std::vector<FieldSpec> fields) {
   groups_.push_back({group, std::move(message), std::move(fields)});
 }

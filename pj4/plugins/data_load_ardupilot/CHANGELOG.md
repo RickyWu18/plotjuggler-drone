@@ -14,7 +14,6 @@
   `docs/log_messages.md`.
 - The Loader Settings tab shows the ArduPilot commit the descriptions come from ("Description built from <8-character
   hash>"), and the full commit is stored in the dataset metadata as `log_messages_git_sha`.
-
 - Fields have a `unit`, shown in the same tooltip. It is the unit the log declares (FMTU); when the log gives none, the
   `units` of the logger metadata is used.
 

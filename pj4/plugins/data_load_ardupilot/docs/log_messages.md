@@ -27,11 +27,11 @@ whole log has been read (also when the import is stopped), because the vehicle i
 
 `core/data/log_messages/<Vehicle>.json.xz` are the upstream `latest` files, stored unchanged. They live in the shared
 core (`pj_drone::ardupilot::builtinLogMetadata`), so a PJ3 plugin gets the same built-in descriptions. The build turns
-them into C++ tables (`core/scripts/gen_log_messages.py`, Python's `lzma`, no network and no extra dependency) and fails when a file has no
-`firmware.git_sha`, so every table says which ArduPilot commit it was generated from.
+them into C++ tables (`core/scripts/gen_log_messages.py`, Python's `lzma`, no network and no extra dependency) and
+fails when a file has no `firmware.git_sha`, so every table says which ArduPilot commit it was generated from.
 
-To refresh them, run `core/scripts/update_log_messages.py` and commit the result. The script keeps the old files when a
-download is not a valid xz file with a `git_sha`.
+To refresh them, download `LogMessages.json.xz` of each vehicle from the URL above (`<version>` = `latest`), replace
+the file of the same vehicle and commit the result. The build checks the new files.
 
 ## The commit
 

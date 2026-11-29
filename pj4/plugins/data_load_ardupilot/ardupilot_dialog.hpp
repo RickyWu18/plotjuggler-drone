@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <optional>
 #include <pj_plugins/sdk/dialog_plugin_typed.hpp>
 #include <string>
 #include <string_view>
@@ -29,7 +30,7 @@ class ArdupilotDialog : public PJ::DialogPluginTyped {
   /// The user's log-message descriptions; null when no file is chosen or it could not be read, in which case the
   /// built-in descriptions of the log's vehicle are used.
   const pj_drone::ardupilot::LogMetadata* userLogMetadata() const {
-    return log_metadata_path_.empty() || !log_metadata_error_.empty() ? nullptr : &log_metadata_;
+    return log_metadata_ ? &*log_metadata_ : nullptr;
   }
 
   /// The dialog's settings as config JSON, with `filepath` as the log path (the source's, which may be newer than the
@@ -71,7 +72,7 @@ class ArdupilotDialog : public PJ::DialogPluginTyped {
 
   std::string log_metadata_path_;
   std::string log_metadata_error_;  // why log_metadata_path_ was not used; empty when it was
-  pj_drone::ardupilot::LogMetadata log_metadata_;
+  std::optional<pj_drone::ardupilot::LogMetadata> log_metadata_;  // set only when log_metadata_path_ loaded
   pj_drone::ardupilot::VehicleType vehicle_ = pj_drone::ardupilot::VehicleType::kUnknown;  // of the scanned log
 
   std::vector<pj_drone::ardupilot::Parameter> params_;

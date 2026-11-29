@@ -19,7 +19,8 @@ LogMetadataResult fail(std::string message) {
   return result;
 }
 
-/// Whitespace runs become one space and the ends are trimmed, the rule of scripts/gen_log_messages.py.
+/// Runs of space, tab, CR and LF become one space and the ends are trimmed. scripts/gen_log_messages.py (str.split)
+/// also treats \v, \f and Unicode spaces such as NBSP as whitespace; upstream descriptions do not use them.
 std::string collapse(std::string_view text) {
   std::string out;
   bool pending_space = false;

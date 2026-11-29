@@ -4,10 +4,10 @@
 
 usage: gen_log_messages.py <data/log_messages dir> <output.inc>
 
-Each <Vehicle>.json.xz is the LogMessages.json.xz of the upstream logger_metadata tool, stored unchanged (refresh with
-update_log_messages.py). For every vehicle this writes the git commit the metadata was generated from and one
-description per message and a description and unit per field, sorted by name, to be #included by src/ardupilot/log_metadata.cpp. The build fails when a
-file has no `firmware.git_sha`: a table without its commit could not be told apart from a stale one. The output is only
+Each <Vehicle>.json.xz is the LogMessages.json.xz of the upstream logger_metadata tool, stored unchanged. For every
+vehicle this writes the git commit the metadata was generated from and one description per message and a description
+and unit per field, sorted by name, to be #included by src/ardupilot/log_metadata.cpp. The build fails when a file
+has no `firmware.git_sha`: a table without its commit could not be told apart from a stale one. The output is only
 rewritten when its content changes, so an unchanged table does not rebuild.
 """
 

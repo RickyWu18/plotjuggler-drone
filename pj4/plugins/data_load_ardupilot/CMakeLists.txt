@@ -1,9 +1,9 @@
-# pugixml is used by pj_drone::core (it reads the user's MAVLink XML mode files when it finds pugixml); required here
-# so that this plugin is never built with that feature silently switched off.
+# pugixml reads the user's XML files: MAVLink mode files in pj_drone::core (only when it finds pugixml, so it is required
+# here to keep that feature from being silently switched off) and LogMessages.xml in log_metadata.cpp.
 find_package(pugixml REQUIRED)
 
 add_library(data_load_ardupilot SHARED ardupilot_source.cpp ardupilot_dialog.cpp ardupilot_markers.cpp mode_overrides.cpp
-  log_metadata.cpp)
+  log_metadata.cpp host_sink.cpp)
 target_compile_options(data_load_ardupilot PRIVATE ${PJ_WARNING_FLAGS})
 target_link_libraries(data_load_ardupilot PRIVATE
   plotjuggler_sdk::plugin_sdk
@@ -23,10 +23,9 @@ pj_embed_file(data_load_ardupilot
 )
 
 if(PJ_BUILD_TESTS)
-  # The marker builder is plain C++ over the parser's output, so it is tested without a host.
+  # The marker builder, the metadata reader and the host sink are tested without a running host.
   add_executable(data_load_ardupilot_test tests/ardupilot_markers_test.cpp ardupilot_markers.cpp
-    tests/log_metadata_test.cpp log_metadata.cpp tests/host_sink_test.cpp)
-  target_include_directories(data_load_ardupilot_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    tests/log_metadata_test.cpp log_metadata.cpp tests/host_sink_test.cpp host_sink.cpp)
   target_compile_options(data_load_ardupilot_test PRIVATE ${PJ_WARNING_FLAGS})
   target_link_libraries(data_load_ardupilot_test PRIVATE plotjuggler_sdk::plugin_sdk pj_drone::core
     nlohmann_json::nlohmann_json pugixml::pugixml GTest::gtest_main)

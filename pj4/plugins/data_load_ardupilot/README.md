@@ -24,8 +24,8 @@ Loads ArduPilot `.BIN` flight logs directly into PlotJuggler 4.x.
     File names are validated before export, incomplete files are flagged and not exported, and you are asked
     before existing files are overwritten.
   - **Messages** — all flight messages with timestamps.
-  - **Loader Settings** — the unit-in-name option, an optional custom mode names file (JSON or MAVLink
-    `ardupilotmega.xml`) for custom firmware, and an optional log-message descriptions file (JSON or XML); it also
-    shows which ArduPilot commit the descriptions come from. See [docs/settings.md](docs/settings.md).
+  - **Loader Settings** — an optional custom mode names file (JSON or MAVLink `ardupilotmega.xml`) for custom
+    firmware, and an optional log-message descriptions file (JSON or XML); it also shows which ArduPilot commit the
+    descriptions come from. See [docs/settings.md](docs/settings.md).
 
 > The official-naming compatibility option is only available in the PJ3 version.

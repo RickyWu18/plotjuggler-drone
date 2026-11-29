@@ -33,4 +33,7 @@ struct LogMetadata {
 /// The pointer stays valid for the life of the process.
 const LogMetadata* builtinLogMetadata(VehicleType vehicle);
 
+/// The metadata that describes a log of `vehicle`: `user` as a whole when there is one, else the built-in one.
+const LogMetadata* chooseLogMetadata(const LogMetadata* user, VehicleType vehicle);
+
 }  // namespace pj_drone::ardupilot

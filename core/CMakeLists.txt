@@ -26,7 +26,7 @@ add_custom_command(
   VERBATIM)
 
 # Built-in log-message descriptions, generated from the stored upstream LogMessages.json.xz files
-# (scripts/gen_log_messages.py; scripts/update_log_messages.py refreshes the files by hand, the build never downloads).
+# (scripts/gen_log_messages.py). The files are refreshed by hand; the build never downloads.
 set(PJ_LOG_MESSAGES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/data/log_messages)
 set(PJ_LOG_MESSAGES_INC ${CMAKE_CURRENT_BINARY_DIR}/generated/pj_drone_log_messages.inc)
 add_custom_command(
