@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Added
+- The MSG messages of the log are also published as Log objects (topic `_views/messages`), so PlotJuggler's Log widget
+  (PlotJuggler 4.2.0 and later) lists them. The level follows the MAV_SEVERITY of the message (Info when the log
+  gives none), the category and the source are empty. The markers on the plot are unchanged.
 - Messages and fields have a `description`, which PlotJuggler shows as a tooltip in the dataset list. It comes from the
   ArduPilot logger metadata (`LogMessages.json`, generated upstream from the `@LoggerMessage` comments of the
   firmware source). Built-in copies for Copter, Plane, Rover and Sub (Heli uses Copter's) are chosen by the vehicle type
