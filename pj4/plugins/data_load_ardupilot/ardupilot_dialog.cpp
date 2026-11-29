@@ -46,7 +46,9 @@ std::string ArdupilotDialog::saveConfig() const {
 }
 
 std::string ArdupilotDialog::configJson(const std::string& filepath) const {
-  return nlohmann::json{{"filepath", filepath}, {"show_units", show_units_}, {"mode_config", mode_config_path_}}.dump();
+  return nlohmann::json{
+      {"filepath", filepath}, {"mode_config", mode_config_path_}, {"log_metadata", log_metadata_path_}}
+      .dump();
 }
 
 bool ArdupilotDialog::loadConfig(std::string_view config_json) {
@@ -54,8 +56,8 @@ bool ArdupilotDialog::loadConfig(std::string_view config_json) {
   if (cfg.is_discarded()) {
     return false;
   }
-  show_units_ = cfg.value("show_units", false);
   setModeConfig(cfg.value("mode_config", std::string{}));
+  setLogMetadata(cfg.value("log_metadata", std::string{}));
   setFilePath(cfg.value("filepath", std::string{}));
   return true;
 }
@@ -135,8 +137,6 @@ std::string ArdupilotDialog::widget_data() {
     wd.setLabel("labelConflict", text);
   }
 
-  wd.setChecked("cbShowUnits", show_units_);
-
   wd.setFilePicker(
       "btnModeConfig", "Choose...",
       "Mode names (*.json *.xml);;JSON files (*.json);;MAVLink XML (*.xml);;All files (*)", "Mode names file");
@@ -144,16 +144,16 @@ std::string ArdupilotDialog::widget_data() {
   wd.setLabel("labelModeFile", mode_config_path_.empty() ? std::string("No file selected") : mode_config_path_);
   wd.setEnabled("btnModeConfigClear", !mode_config_path_.empty());
 
+  wd.setFilePicker(
+      "btnLogMetadata", "Choose...",
+      "Log messages (*.json *.xml);;JSON files (*.json);;XML files (*.xml);;All files (*)", "Log messages file");
+  wd.setLabel(
+      "labelLogMetadataFile", log_metadata_path_.empty() ? std::string("No file selected") : log_metadata_path_);
+  wd.setLabel("labelLogMetadata", logMetadataText());
+  wd.setEnabled("btnLogMetadataClear", !log_metadata_path_.empty());
+
   wd.setLabel("labelStatus", status_);
   return wd.toJson();
-}
-
-bool ArdupilotDialog::onToggled(std::string_view name, bool checked) {
-  if (name == "cbShowUnits") {
-    show_units_ = checked;
-    return true;
-  }
-  return false;
 }
 
 bool ArdupilotDialog::onTextChanged(std::string_view name, std::string_view text) {
@@ -176,6 +176,10 @@ bool ArdupilotDialog::onSelectionChanged(std::string_view name, const std::vecto
 bool ArdupilotDialog::onFileSelected(std::string_view name, std::string_view path) {
   if (name == "btnModeConfig") {
     setModeConfig(std::string(path));
+    return true;
+  }
+  if (name == "btnLogMetadata") {
+    setLogMetadata(std::string(path));
     return true;
   }
   if (name != "btnExport") {
@@ -241,6 +245,10 @@ bool ArdupilotDialog::onFolderSelected(std::string_view name, std::string_view p
 bool ArdupilotDialog::onClicked(std::string_view name) {
   if (name == "btnModeConfigClear") {
     setModeConfig({});
+    return true;
+  }
+  if (name == "btnLogMetadataClear") {
+    setLogMetadata({});
     return true;
   }
   if (pending_names_.empty()) {
@@ -320,6 +328,42 @@ std::string ArdupilotDialog::modeConfigText() const {
   return std::to_string(mode_overrides_.size()) + " entr" + (mode_overrides_.size() == 1 ? "y" : "ies") + " loaded";
 }
 
+void ArdupilotDialog::setLogMetadata(const std::string& path) {
+  log_metadata_path_ = path;
+  log_metadata_error_.clear();
+  log_metadata_.reset();
+  if (path.empty()) {
+    return;
+  }
+  // A file that cannot be used is reported in the dialog and the import falls back to the built-in descriptions.
+  auto result = loadLogMetadata(pathFromUtf8(path));
+  if (result.error.empty()) {
+    log_metadata_ = std::move(result.metadata);
+  } else {
+    log_metadata_error_ = std::move(result.error);
+  }
+}
+
+std::string ArdupilotDialog::logMetadataText() const {
+  const auto commit = [](const ap::LogMetadata& metadata) {
+    return metadata.git_sha.empty() ? std::string() : "\nDescription built from " + metadata.git_sha.substr(0, 8);
+  };
+  if (!log_metadata_error_.empty()) {
+    return "Not used (" + log_metadata_error_ + "), built-in descriptions only";
+  }
+  // The same choice the import makes (see ParserOptions::log_metadata), for the log scanned so far.
+  const ap::LogMetadata* used = ap::chooseLogMetadata(userLogMetadata(), vehicle_);
+  if (used != nullptr && used == userLogMetadata()) {
+    return std::to_string(used->messages.size()) + " message(s) loaded" + commit(*used);
+  }
+  if (used != nullptr) {
+    return std::string("Built-in descriptions for ") + ap::vehicleName(vehicle_) + commit(*used);
+  }
+  return filepath_.empty()
+             ? "Built-in descriptions, chosen by the vehicle of the log"
+             : std::string("No built-in descriptions for this log's vehicle (") + ap::vehicleName(vehicle_) + ")";
+}
+
 void ArdupilotDialog::refilterParameters() {
   visible_params_ = ap::filterParameters(params_, ap::ParamFilter(filter_text_));
 }
@@ -332,6 +376,7 @@ void ArdupilotDialog::scanFile() {
   selected_files_.clear();
   clearPendingExport();
   status_.clear();
+  vehicle_ = ap::VehicleType::kUnknown;
 
   if (filepath_.empty()) {
     refilterParameters();
@@ -351,6 +396,7 @@ void ArdupilotDialog::scanFile() {
   params_ = parser.parameters();
   files_ = parser.embeddedFiles();
   messages_ = parser.logMessages();
+  vehicle_ = parser.vehicle().type;
   refilterParameters();
 }
 

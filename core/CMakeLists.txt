@@ -25,13 +25,30 @@ add_custom_command(
   COMMENT "Generating flight-mode tables from ardupilotmega.xml"
   VERBATIM)
 
+# Built-in log-message descriptions, generated from the stored upstream LogMessages.json.xz files
+# (scripts/gen_log_messages.py). The files are refreshed by hand; the build never downloads.
+set(PJ_LOG_MESSAGES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/data/log_messages)
+set(PJ_LOG_MESSAGES_INC ${CMAKE_CURRENT_BINARY_DIR}/generated/pj_drone_log_messages.inc)
+add_custom_command(
+  OUTPUT ${PJ_LOG_MESSAGES_INC}
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/generated
+  COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/scripts/gen_log_messages.py
+          ${PJ_LOG_MESSAGES_DIR} ${PJ_LOG_MESSAGES_INC}
+  DEPENDS ${PJ_LOG_MESSAGES_DIR}/Copter.json.xz ${PJ_LOG_MESSAGES_DIR}/Plane.json.xz
+          ${PJ_LOG_MESSAGES_DIR}/Rover.json.xz ${PJ_LOG_MESSAGES_DIR}/Sub.json.xz
+          ${CMAKE_CURRENT_SOURCE_DIR}/scripts/gen_log_messages.py
+  COMMENT "Generating log-message descriptions"
+  VERBATIM)
+
 add_library(pj_drone_core STATIC
   src/ardupilot/parser.cpp
   src/ardupilot/deferred_modes.cpp
+  src/ardupilot/log_metadata.cpp
   src/ardupilot/log_tools.cpp
   src/ardupilot/mode_xml.cpp
   src/ardupilot/vehicle.cpp
   ${PJ_MODE_TABLES_INC}
+  ${PJ_LOG_MESSAGES_INC}
   src/io/mapped_file.cpp
   src/io/serial_ports.cpp
   src/util/sha256.cpp
@@ -69,6 +86,7 @@ if(PJ_BUILD_TESTS)
   find_package(GTest REQUIRED)
   add_executable(pj_drone_core_test
     tests/ardupilot_parser_test.cpp
+    tests/log_metadata_test.cpp
     tests/log_tools_test.cpp
     tests/mavlink_decoder_test.cpp
     tests/mode_xml_test.cpp

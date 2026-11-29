@@ -1,13 +1,7 @@
 # Loader Settings
 
-The **Loader Settings** tab of the pre-import dialog holds the options that change how the log is loaded. Both are
+The **Loader Settings** tab of the pre-import dialog holds the options that change how the log is loaded. All are
 saved with the plugin config, so they come back when a layout is reloaded.
-
-## Series names
-
-**Append units to series names** (config key `show_units`, default off)
-
-Adds the field's unit to its series name: `Roll` becomes `Roll(deg)`.
 
 ## Flight mode names
 
@@ -57,3 +51,21 @@ Use JSON for custom firmware, where each entry is a complete enum (mode number t
 
 A file with any error is rejected as a whole. For the full rules see
 [`docs/ardupilot/mode_names.md`](../../../../docs/ardupilot/mode_names.md).
+
+## Log message descriptions
+
+**Log messages file** (config key `log_metadata`, default none)
+
+Messages and fields get a description, and fields a unit, that PlotJuggler shows as a tooltip in the dataset list. The
+unit is the one the log declares; when the log gives none, the unit from the descriptions is used. Series names never
+carry the unit. By default the descriptions come from those built into the plugin, picked by the vehicle type found
+in the log (Copter, Plane, Rover, Sub; Heli uses Copter's). Choose a file here to use other descriptions, for example
+those of the firmware version you fly.
+
+- **Choose...** opens a file picker; **Clear** goes back to the built-in descriptions.
+- Accepted files: the `LogMessages.json` or `LogMessages.xml` published by ArduPilot, see
+  [`log_messages.md`](log_messages.md).
+- The label under the path shows the result: "Built-in descriptions for <vehicle>", "N message(s) loaded", or the reason
+  the file was rejected (the built-in descriptions are then used). A second line, "Description built from <hash>",
+  gives the first 8 characters of the ArduPilot commit the descriptions were generated from; it is left out when a
+  user file does not name one.

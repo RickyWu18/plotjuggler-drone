@@ -5,7 +5,7 @@ Loads ArduPilot `.BIN` flight logs directly into PlotJuggler 3.x.
 ## Features
 
 - **No conversion needed:** open `.BIN` files directly — no pre-processing or format conversion required.
-- **All fields, correct units:** every numeric field across all message types is automatically available as a plot series, with units and scaling applied. Optionally append the unit to each series name (e.g. `Roll(deg)`) via a checkbox before loading.
+- **All fields, correct units:** every numeric field across all message types is automatically available as a plot series, with scaling applied. Hovering a series in the curve list shows its description, its unit (the one the log declares, else the built-in one) and the description of its message. The descriptions are built into the plugin, picked by the vehicle type found in the log (Copter, Plane, Rover, Sub; Heli uses Copter's).
 - **Multi-instance sensor support:** sensors with multiple instances (e.g. two GPS units) are kept separate and clearly labelled.
 - **UTC time axis:** when the log contains a valid GPS time, all timestamps are UTC seconds since the Unix epoch;
   otherwise the boot clock (seconds since boot) is used.

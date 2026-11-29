@@ -2,11 +2,13 @@
 
 #pragma once
 
+#include <optional>
 #include <pj_plugins/sdk/dialog_plugin_typed.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "log_metadata.hpp"
 #include "pj_drone_core/ardupilot/log_tools.hpp"
 #include "pj_drone_core/ardupilot/parser.hpp"
 #include "pj_drone_core/ardupilot/vehicle.hpp"
@@ -19,15 +21,16 @@ class ArdupilotDialog : public PJ::DialogPluginTyped {
  public:
   void setFilePath(const std::string& filepath);
 
-  /// Append the field's unit to its name, e.g. "Roll(deg)".
-  bool showUnits() const {
-    return show_units_;
-  }
-
   /// The user's mode-name entries (empty when no file is chosen or it could not be read), looked at before the
   /// built-in tables.
   const pj_drone::ardupilot::ModeOverrides& modeOverrides() const {
     return mode_overrides_;
+  }
+
+  /// The user's log-message descriptions; null when no file is chosen or it could not be read, in which case the
+  /// built-in descriptions of the log's vehicle are used.
+  const pj_drone::ardupilot::LogMetadata* userLogMetadata() const {
+    return log_metadata_ ? &*log_metadata_ : nullptr;
   }
 
   /// The dialog's settings as config JSON, with `filepath` as the log path (the source's, which may be newer than the
@@ -43,7 +46,6 @@ class ArdupilotDialog : public PJ::DialogPluginTyped {
   void onAccepted(std::string_view /*json*/) override {}
   void onRejected() override {}
 
-  bool onToggled(std::string_view name, bool checked) override;
   bool onTextChanged(std::string_view name, std::string_view text) override;
   bool onSelectionChanged(std::string_view name, const std::vector<std::string>& selected) override;
   bool onFileSelected(std::string_view name, std::string_view path) override;
@@ -57,15 +59,21 @@ class ArdupilotDialog : public PJ::DialogPluginTyped {
   void refilterParameters();
   void setModeConfig(const std::string& path);
   std::string modeConfigText() const;
+  void setLogMetadata(const std::string& path);
+  std::string logMetadataText() const;
 
   std::string filepath_;
   std::string scanned_path_;
   std::string status_;
-  bool show_units_ = false;
 
   std::string mode_config_path_;
   std::string mode_config_error_;  // why mode_config_path_ was not used; empty when it was
   pj_drone::ardupilot::ModeOverrides mode_overrides_;
+
+  std::string log_metadata_path_;
+  std::string log_metadata_error_;  // why log_metadata_path_ was not used; empty when it was
+  std::optional<pj_drone::ardupilot::LogMetadata> log_metadata_;  // set only when log_metadata_path_ loaded
+  pj_drone::ardupilot::VehicleType vehicle_ = pj_drone::ardupilot::VehicleType::kUnknown;  // of the scanned log
 
   std::vector<pj_drone::ardupilot::Parameter> params_;
   std::vector<pj_drone::ardupilot::EmbeddedFile> files_;
