@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -12,7 +13,6 @@
 namespace {
 
 namespace ap = pj_drone::ardupilot;
-using ap::LogMetadata;
 using ardupilot_detail::HostSink;
 
 /// A host that remembers what the sink registered and which metadata documents it received.
@@ -95,18 +95,13 @@ class HostSinkDescribeTest : public ::testing::Test {
     view_ = PJ::sdk::SourceWriteHostView(PJ_source_write_host_t{&fake_, &vtable_});
   }
 
-  static std::string description(const std::string& document) {
-    return nlohmann::json::parse(document).at("description").get<std::string>();
+  static nlohmann::json parsed(const std::string& document) {
+    return nlohmann::json::parse(document);
   }
 
-  static LogMetadata metadata() {
-    LogMetadata data;
-    data.messages["ATT"].description = "Canonical attitude";
-    data.messages["ATT"].fields = {
-        {"Roll", {"achieved roll", "deg"}}, {"Pitch", {"", ""}}, {"Yaw", {"", "degheading"}}};
-    data.messages["GPS"].description = "GPS data";
-    data.messages["GPS"].fields = {{"Lat", {"latitude", "deg"}}};
-    return data;
+  // ATT with Roll and Pitch, as DeferredDescriptions hands it to the sink.
+  static ap::GroupDescription attDescription() {
+    return {"Canonical attitude", {{"achieved roll", "deg"}, {"", ""}}};
   }
 
   FakeHost fake_;
@@ -114,47 +109,41 @@ class HostSinkDescribeTest : public ::testing::Test {
   PJ::sdk::SourceWriteHostView view_;
 };
 
-TEST_F(HostSinkDescribeTest, DescribesTopicsAndFields) {
+TEST_F(HostSinkDescribeTest, SendsTopicAndFieldDocuments) {
   HostSink sink(view_);
-  sink.declareGroup("ATT", {{"Roll", ap::ValueType::kFloat32, "deg"}, {"Pitch", ap::ValueType::kFloat32, ""}});
-  sink.declareGroup("BARO", {{"Alt", ap::ValueType::kFloat32, "m"}});
+  const size_t att =
+      sink.declareGroup("ATT", {{"Roll", ap::ValueType::kFloat32, "deg"}, {"Pitch", ap::ValueType::kFloat32, ""}});
 
-  EXPECT_EQ(sink.describe(metadata()), "");
+  sink.describeGroup(att, attDescription());
 
-  EXPECT_EQ(description(fake_.topic_metadata.at("ATT")), "Canonical attitude");
-  EXPECT_EQ(description(fake_.field_metadata.at("ATT/Roll")), "achieved roll");
-  EXPECT_EQ(fake_.field_metadata.count("ATT/Pitch"), 0U) << "no description and no unit: nothing is sent";
-  EXPECT_EQ(fake_.topic_metadata.count("BARO"), 0U) << "a message the metadata does not know is left alone";
-  EXPECT_EQ(fake_.field_metadata.count("BARO/Alt"), 0U);
-}
-
-TEST_F(HostSinkDescribeTest, UnitIsTheLogsAndFallsBackToTheMetadatas) {
-  HostSink sink(view_);
-  sink.declareGroup(
-      "ATT", {{"Roll", ap::ValueType::kFloat32, "rad"},
-              {"Pitch", ap::ValueType::kFloat32, "rad"},
-              {"Yaw", ap::ValueType::kFloat32, ""}});
-
-  EXPECT_EQ(sink.describe(metadata()), "");
-
-  const auto roll = nlohmann::json::parse(fake_.field_metadata.at("ATT/Roll"));
-  EXPECT_EQ(roll.at("unit"), "rad") << "the log's unit wins over the metadata's \"deg\"";
+  EXPECT_EQ(sink.describeError(), "");
+  EXPECT_EQ(parsed(fake_.topic_metadata.at("ATT")).at("description"), "Canonical attitude");
+  const auto roll = parsed(fake_.field_metadata.at("ATT/Roll"));
   EXPECT_EQ(roll.at("description"), "achieved roll");
-  const auto pitch = nlohmann::json::parse(fake_.field_metadata.at("ATT/Pitch"));
-  EXPECT_EQ(pitch.at("unit"), "rad") << "no description, but the unit alone is still sent";
-  EXPECT_FALSE(pitch.contains("description"));
-  const auto yaw = nlohmann::json::parse(fake_.field_metadata.at("ATT/Yaw"));
-  EXPECT_EQ(yaw.at("unit"), "degheading") << "the log gives none, so the metadata's is used";
+  EXPECT_EQ(roll.at("unit"), "deg");
+  EXPECT_EQ(fake_.field_metadata.count("ATT/Pitch"), 0U) << "no description and no unit: nothing is sent";
 }
 
-TEST_F(HostSinkDescribeTest, InstanceTopicsFindTheirDescription) {
+TEST_F(HostSinkDescribeTest, AUnitAloneIsSentWithoutADescription) {
   HostSink sink(view_);
-  sink.declareGroup("GPS/0", {{"Lat", ap::ValueType::kFloat64, "deg"}});
+  const size_t att = sink.declareGroup("ATT", {{"Yaw", ap::ValueType::kFloat32, "deg"}});
 
-  EXPECT_EQ(sink.describe(metadata()), "");
+  sink.describeGroup(att, {"", {{"", "deg"}}});
 
-  EXPECT_EQ(description(fake_.topic_metadata.at("GPS/0")), "GPS data");
-  EXPECT_EQ(description(fake_.field_metadata.at("GPS/0/Lat")), "latitude");
+  EXPECT_EQ(fake_.topic_metadata.count("ATT"), 0U) << "no message description: no topic document";
+  const auto yaw = parsed(fake_.field_metadata.at("ATT/Yaw"));
+  EXPECT_EQ(yaw.at("unit"), "deg");
+  EXPECT_FALSE(yaw.contains("description"));
+}
+
+TEST_F(HostSinkDescribeTest, AFieldTheHostMergedIsDescribedByItsFirstColumn) {
+  HostSink sink(view_);
+  const size_t group =
+      sink.declareGroup("XKF", {{"V", ap::ValueType::kFloat32, ""}, {"V", ap::ValueType::kFloat32, ""}});
+
+  sink.describeGroup(group, {"", {{"first", ""}, {"second", ""}}});
+
+  EXPECT_EQ(parsed(fake_.field_metadata.at("XKF/V")).at("description"), "first");
 }
 
 TEST_F(HostSinkDescribeTest, SeriesNamesDoNotCarryTheUnit) {
@@ -166,18 +155,18 @@ TEST_F(HostSinkDescribeTest, SeriesNamesDoNotCarryTheUnit) {
 }
 
 TEST_F(HostSinkDescribeTest, LongDescriptionIsClippedOnACharacterBoundary) {
-  LogMetadata data;
   std::string text;
   for (int i = 0; i < 1500; ++i) {
     text += "\xE6\xBC\xA2";  // a 3-byte UTF-8 character
   }
-  data.messages["ATT"].description = text;
   HostSink sink(view_);
-  sink.declareGroup("ATT", {{"Roll", ap::ValueType::kFloat32, ""}});
+  const size_t att = sink.declareGroup("ATT", {{"Roll", ap::ValueType::kFloat32, ""}});
 
-  EXPECT_EQ(sink.describe(data), "");
+  sink.describeGroup(att, {text, {{"", ""}}});
 
-  const std::string sent = description(fake_.topic_metadata.at("ATT"));  // parsing proves it is valid UTF-8
+  EXPECT_EQ(sink.describeError(), "");
+  // Parsing proves it is valid UTF-8.
+  const std::string sent = parsed(fake_.topic_metadata.at("ATT")).at("description").get<std::string>();
   EXPECT_LE(sent.size(), 2000U);
   EXPECT_GT(sent.size(), 1900U);
   EXPECT_EQ(sent.size() % 3, 0U);
@@ -186,21 +175,27 @@ TEST_F(HostSinkDescribeTest, LongDescriptionIsClippedOnACharacterBoundary) {
 TEST_F(HostSinkDescribeTest, StopsAtTheFirstRefusalAndSaysWhy) {
   fake_.refuse_after = 1;
   HostSink sink(view_);
-  sink.declareGroup("ATT", {{"Roll", ap::ValueType::kFloat32, ""}});
+  const size_t att =
+      sink.declareGroup("ATT", {{"Roll", ap::ValueType::kFloat32, ""}, {"Pitch", ap::ValueType::kFloat32, ""}});
+  const size_t gps = sink.declareGroup("GPS", {{"Lat", ap::ValueType::kFloat64, ""}});
 
-  EXPECT_EQ(sink.describe(metadata()), "document too large");
+  sink.describeGroup(att, attDescription());
+  sink.describeGroup(gps, {"GPS data", {{"latitude", "deg"}}});
 
+  EXPECT_EQ(sink.describeError(), "document too large");
   EXPECT_EQ(fake_.topic_metadata.count("ATT"), 1U);
   EXPECT_EQ(fake_.field_metadata.size(), 0U);
+  EXPECT_EQ(fake_.topic_metadata.count("GPS"), 0U) << "nothing more is sent after a refusal";
 }
 
 TEST_F(HostSinkDescribeTest, HostWithoutMetadataSlotsIsNotAnError) {
   vtable_.struct_size = offsetof(PJ_source_write_host_vtable_t, set_field_metadata);  // a 1.1 host
   HostSink sink(view_);
-  sink.declareGroup("ATT", {{"Roll", ap::ValueType::kFloat32, ""}});
+  const size_t att = sink.declareGroup("ATT", {{"Roll", ap::ValueType::kFloat32, ""}});
 
-  EXPECT_EQ(sink.describe(metadata()), "");
+  sink.describeGroup(att, {"Canonical attitude", {{"achieved roll", ""}}});
 
+  EXPECT_EQ(sink.describeError(), "");
   EXPECT_TRUE(fake_.topic_metadata.empty());
   EXPECT_TRUE(fake_.field_metadata.empty());
 }

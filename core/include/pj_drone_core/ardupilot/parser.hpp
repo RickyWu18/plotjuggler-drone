@@ -14,7 +14,9 @@
 #include <variant>
 #include <vector>
 
+#include "pj_drone_core/ardupilot/deferred_descriptions.hpp"
 #include "pj_drone_core/ardupilot/deferred_modes.hpp"
+#include "pj_drone_core/ardupilot/log_metadata.hpp"
 #include "pj_drone_core/ardupilot/sample_sink.hpp"
 #include "pj_drone_core/ardupilot/vehicle.hpp"
 
@@ -115,6 +117,8 @@ struct ParserOptions {
   bool hash_instance = false;    // "GPS/#0" instead of "GPS/0"
   bool apply_gps_time = false;   // use UTC timestamps when the log has a valid GPS time, else the boot clock
   ModeOverrides mode_overrides;  // complete mode enums; the first one matching the log replaces the built-in tables
+  // Describes the sink's groups instead of the built-in metadata of the log's vehicle. Must outlive the Parser.
+  const LogMetadata* log_metadata = nullptr;
   ProgressCallback progress;
 };
 
@@ -153,6 +157,11 @@ class Parser {
   /// The vehicle the log comes from, from what has been parsed so far (VER, then MSG).
   VehicleInfo vehicle() const {
     return vehicle_detector_.info();
+  }
+  /// The metadata the sink's groups were described with (ParserOptions::log_metadata, else the built-in one of the
+  /// log's vehicle); null without a sink, after a sink error, or when no metadata applies.
+  const LogMetadata* logMetadata() const {
+    return log_metadata_;
   }
   /// Timestamp of the last message that carries one, in nanoseconds (boot clock or UTC); 0 when none did.
   int64_t lastTimestampNs() const {
@@ -282,7 +291,9 @@ class Parser {
 
   VehicleDetector vehicle_detector_;
 
-  DeferredModes deferred_modes_;  // MODE rows, written when the log has been read (see parseDataPacket)
+  DeferredModes deferred_modes_;                // MODE rows, written when the log has been read (see parseDataPacket)
+  DeferredDescriptions deferred_descriptions_;  // declared groups, described when the log has been read
+  const LogMetadata* log_metadata_ = nullptr;
 };
 
 }  // namespace pj_drone::ardupilot

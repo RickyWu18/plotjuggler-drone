@@ -16,7 +16,6 @@
 #include <stdexcept>
 
 #include "ardupilot_info_dialog.h"
-#include "pj_drone_core/ardupilot/log_metadata.hpp"
 #include "pj_drone_core/ardupilot/parser.hpp"
 #include "pj_drone_core/io/mapped_file.hpp"
 #include "plot_map_sink.h"
@@ -113,11 +112,6 @@ bool DataLoadArdupilot::readDataFromFile(PJ::FileLoadInfo* info, PJ::PlotDataMap
   if (parser.result() != ap::Parser::Result::kOk) {
     dest.clear();  // the sink writes through: partial data may already be in dest
     return false;
-  }
-
-  // Descriptions and units are a convenience on top of the imported data: a vehicle without built-in ones is skipped.
-  if (const ap::LogMetadata* metadata = ap::builtinLogMetadata(parser.vehicle().type)) {
-    sink.describe(*metadata);
   }
 
   ApLoadStats stats;

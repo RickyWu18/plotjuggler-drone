@@ -6,6 +6,7 @@
 #include <cstring>
 #include <iterator>
 #include <map>
+#include <utility>
 
 #include "pj_drone_core/util/sha256.hpp"
 
@@ -69,6 +70,12 @@ void Parser::parse() {
   if (result_ != Result::kSinkError &&
       !deferred_modes_.flush(sink_, vehicle(), options_.mode_overrides, total_samples_)) {
     result_ = Result::kSinkError;
+  }
+  if (sink_ && result_ != Result::kSinkError) {
+    log_metadata_ = options_.log_metadata ? options_.log_metadata : builtinLogMetadata(vehicle().type);
+    if (log_metadata_) {
+      deferred_descriptions_.flush(*sink_, *log_metadata_);
+    }
   }
   if (!completed || result_ == Result::kSinkError) {
     return;
@@ -161,9 +168,10 @@ void Parser::finalizeDef(MessageDef& def) {
 
   // Non-instance messages get their group up front; instance messages on first encounter.
   if (sink_ && def.instance_idx < 0) {
-    const auto specs = buildFieldSpecs(def);
+    auto specs = buildFieldSpecs(def);
     series_count_ += specs.size();
     def.group = sink_->declareGroup(def.name, specs);
+    deferred_descriptions_.add(def.group, def.name, std::move(specs));
   }
 }
 
@@ -589,10 +597,11 @@ bool Parser::parseDataPacket(const uint8_t* payload, MessageDef& def) {
     const int instance = payload[def.fields[static_cast<size_t>(def.instance_idx)].offset];
     auto it = def.instance_groups.find(instance);
     if (it == def.instance_groups.end()) {
-      const auto specs = buildFieldSpecs(def);
+      auto specs = buildFieldSpecs(def);
       series_count_ += specs.size();
       const std::string name = def.name + "/" + (options_.hash_instance ? "#" : "") + std::to_string(instance);
       it = def.instance_groups.emplace(instance, sink_->declareGroup(name, specs)).first;
+      deferred_descriptions_.add(it->second, def.name, std::move(specs));
     }
     group = it->second;
   }

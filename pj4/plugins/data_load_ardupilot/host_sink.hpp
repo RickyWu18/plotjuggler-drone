@@ -9,7 +9,6 @@
 #include <variant>
 #include <vector>
 
-#include "pj_drone_core/ardupilot/log_metadata.hpp"
 #include "pj_drone_core/ardupilot/sample_sink.hpp"
 
 namespace ardupilot_detail {
@@ -30,12 +29,8 @@ inline std::string clipDescription(const std::string& text) {
   return text.substr(0, end);
 }
 
-inline std::string descriptionDocument(const std::string& text) {
-  return PJ::sdk::MetadataDocumentBuilder().description(clipDescription(text)).build();
-}
-
-/// A field's tooltip document; a key with no value is left out.
-inline std::string fieldDocument(const std::string& description, const std::string& unit) {
+/// A topic's or field's tooltip document; a key with no value is left out.
+inline std::string metadataDocument(const std::string& description, const std::string& unit) {
   PJ::sdk::MetadataDocumentBuilder builder;
   if (!description.empty()) {
     builder.description(clipDescription(description));
@@ -87,7 +82,6 @@ class HostSink : public ap::SampleSink {
   size_t declareGroup(const std::string& name, const std::vector<ap::FieldSpec>& fields) override {
     // A topic or field the host rejects only drops that group or column; the rest of the log still imports.
     Group group;
-    group.name = name;
     group.field_count = fields.size();
     auto topic = host_.ensureTopic(name);
     if (topic) {
@@ -103,8 +97,6 @@ class HostSink : public ap::SampleSink {
         if (std::none_of(group.handles.begin(), group.handles.end(), same_field)) {
           group.columns.push_back(i);
           group.handles.push_back(*handle);
-          group.field_names.push_back(fields[i].name);
-          group.log_units.push_back(fields[i].unit);
         }
       }
     }
@@ -145,51 +137,46 @@ class HostSink : public ap::SampleSink {
     return error_;
   }
 
-  /// Attaches the descriptions of `metadata` to the topics and fields written so far. A message or field the metadata
-  /// does not know is left alone. Returns why the host refused a document (the first refusal stops the pass), or an
-  /// empty string; a host without metadata support is not an error.
-  std::string describe(const ap::LogMetadata& metadata) const {
-    if (!host_.supportsTopicMetadata() || !host_.supportsFieldMetadata()) {
-      return {};
+  /// Sends the description of a group to the host as topic and field metadata. Descriptions are a convenience on top
+  /// of imported data: a host without metadata support gets none, and after the first refusal no more are sent.
+  void describeGroup(size_t group_id, const ap::GroupDescription& description) override {
+    if (!describe_error_.empty() || group_id >= groups_.size() || !host_.supportsTopicMetadata() ||
+        !host_.supportsFieldMetadata()) {
+      return;
     }
-    for (const Group& group : groups_) {
-      const ap::MessageMetadata* message = ap::findMessageMetadata(metadata, group.name);
-      if (message == nullptr || group.handles.empty()) {
+    const Group& group = groups_[group_id];
+    if (group.handles.empty()) {
+      return;
+    }
+    if (!description.description.empty()) {
+      if (auto status = host_.setTopicMetadata(group.topic, metadataDocument(description.description, {})); !status) {
+        describe_error_ = status.error();
+        return;
+      }
+    }
+    for (size_t i = 0; i < group.handles.size(); ++i) {
+      const ap::FieldMetadata& field = description.fields[group.columns[i]];
+      if (field.description.empty() && field.unit.empty()) {
         continue;
       }
-      const ap::MessageMetadata& doc = *message;
-      if (!doc.description.empty()) {
-        if (auto status = host_.setTopicMetadata(group.topic, descriptionDocument(doc.description)); !status) {
-          return status.error();
-        }
-      }
-      for (size_t i = 0; i < group.handles.size(); ++i) {
-        const auto field = doc.fields.find(group.field_names[i]);
-        if (field == doc.fields.end()) {
-          continue;
-        }
-        // The unit the log declares wins: it is the one this file's values are in. The metadata's fills the gaps.
-        const std::string& unit = group.log_units[i].empty() ? field->second.unit : group.log_units[i];
-        if (field->second.description.empty() && unit.empty()) {
-          continue;
-        }
-        if (auto status = host_.setFieldMetadata(group.handles[i], fieldDocument(field->second.description, unit));
-            !status) {
-          return status.error();
-        }
+      if (auto status = host_.setFieldMetadata(group.handles[i], metadataDocument(field.description, field.unit));
+          !status) {
+        describe_error_ = status.error();
+        return;
       }
     }
-    return {};
+  }
+
+  /// Why the host refused a description; empty when it took them all.
+  const std::string& describeError() const {
+    return describe_error_;
   }
 
  private:
   struct Group {
-    std::string name;  // as declared by the parser, "GPS/0" for an instance of message GPS
     PJ::sdk::TopicHandle topic{};
     std::vector<PJ::sdk::FieldHandle> handles;  // only the columns the host accepted
     std::vector<size_t> columns;                // handles[i] is fed from values[columns[i]]
-    std::vector<std::string> field_names;       // handles[i] is the field the log calls field_names[i]
-    std::vector<std::string> log_units;         // the unit the log gives handles[i]; empty when it gives none
     size_t field_count = 0;                     // columns the parser declared
   };
 
@@ -203,6 +190,7 @@ class HostSink : public ap::SampleSink {
   std::vector<Group> groups_;
   std::vector<PJ::sdk::BoundFieldValue> row_;
   std::string error_;
+  std::string describe_error_;
 };
 
 }  // namespace ardupilot_detail
