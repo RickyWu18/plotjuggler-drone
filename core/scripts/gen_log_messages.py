@@ -6,7 +6,7 @@ usage: gen_log_messages.py <data/log_messages dir> <output.inc>
 
 Each <Vehicle>.json.xz is the LogMessages.json.xz of the upstream logger_metadata tool, stored unchanged (refresh with
 update_log_messages.py). For every vehicle this writes the git commit the metadata was generated from and one
-description per message and per field, sorted by name, to be #included by src/ardupilot/log_metadata.cpp. The build fails when a
+description per message and a description and unit per field, sorted by name, to be #included by src/ardupilot/log_metadata.cpp. The build fails when a
 file has no `firmware.git_sha`: a table without its commit could not be told apart from a stale one. The output is only
 rewritten when its content changes, so an unchanged table does not rebuild.
 """
@@ -67,12 +67,12 @@ def render_vehicle(vehicle: str, path: pathlib.Path) -> str:
             if not field_name or field_name in seen:
                 raise SystemExit(f"error: {path.name}: {name} has a missing or repeated field name")
             seen.add(field_name)
-            fields.append((field_name, collapse(field.get("description", ""))))
+            fields.append((field_name, collapse(field.get("description", "")), collapse(field.get("units", ""))))
         fields.sort()
         symbol = f"k{vehicle}Fields{index}"
         if fields:
             out.append(f"constexpr FieldDoc {symbol}[] = {{")
-            out.extend(f"    {{{literal(n)}, {literal(d)}}}," for n, d in fields)
+            out.extend(f"    {{{literal(n)}, {literal(d)}, {literal(u)}}}," for n, d, u in fields)
             out.append("};")
             rows.append(f"    {{{literal(name)}, {literal(collapse(entry.get('description', '')))}, {symbol}, {len(fields)}}},")
         else:

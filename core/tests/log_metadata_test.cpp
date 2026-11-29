@@ -20,6 +20,14 @@ TEST(LogMetadata, BuiltinTablesCarryTheirCommit) {
   }
 }
 
+TEST(LogMetadata, BuiltinFieldsCarryTheirUnit) {
+  const auto* copter = ap::builtinLogMetadata(ap::VehicleType::kCopter);
+  ASSERT_NE(copter, nullptr);
+  EXPECT_EQ(copter->messages.at("ATT").fields.at("Roll").unit, "deg");
+  EXPECT_FALSE(copter->messages.at("ATT").fields.at("Roll").description.empty());
+  EXPECT_EQ(copter->messages.at("ATT").fields.at("AEKF").unit, "");
+}
+
 TEST(LogMetadata, HeliUsesCopterAndOthersHaveNoTable) {
   EXPECT_EQ(ap::builtinLogMetadata(ap::VehicleType::kHeli), ap::builtinLogMetadata(ap::VehicleType::kCopter));
   for (ap::VehicleType vehicle :

@@ -244,22 +244,6 @@
       </attribute>
       <layout class="QVBoxLayout" name="loaderSettingsLayout">
        <item>
-        <widget class="QGroupBox" name="groupSeries">
-         <property name="title">
-          <string>Series names</string>
-         </property>
-         <layout class="QVBoxLayout" name="seriesLayout">
-          <item>
-           <widget class="QCheckBox" name="cbShowUnits">
-            <property name="text">
-             <string>Append units to series names (e.g. Roll -&gt; Roll(deg))</string>
-            </property>
-           </widget>
-          </item>
-         </layout>
-        </widget>
-       </item>
-       <item>
         <widget class="QGroupBox" name="groupModes">
          <property name="title">
           <string>Flight mode names</string>

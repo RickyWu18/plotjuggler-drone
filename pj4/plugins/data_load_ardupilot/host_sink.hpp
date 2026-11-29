@@ -34,6 +34,18 @@ inline std::string descriptionDocument(const std::string& text) {
   return PJ::sdk::MetadataDocumentBuilder().description(clipDescription(text)).build();
 }
 
+/// A field's tooltip document; a key with no value is left out.
+inline std::string fieldDocument(const std::string& description, const std::string& unit) {
+  PJ::sdk::MetadataDocumentBuilder builder;
+  if (!description.empty()) {
+    builder.description(clipDescription(description));
+  }
+  if (!unit.empty()) {
+    builder.unit(unit);
+  }
+  return builder.build();
+}
+
 inline PJ::PrimitiveType toPrimitive(ap::ValueType type) {
   switch (type) {
     case ap::ValueType::kInt8:
@@ -70,7 +82,7 @@ inline PJ::sdk::ValueRef toValueRef(const ap::SampleValue& value) {
 /// rows appended by handle.
 class HostSink : public ap::SampleSink {
  public:
-  HostSink(const PJ::sdk::SourceWriteHostView& host, bool show_units) : host_(host), show_units_(show_units) {}
+  explicit HostSink(const PJ::sdk::SourceWriteHostView& host) : host_(host) {}
 
   size_t declareGroup(const std::string& name, const std::vector<ap::FieldSpec>& fields) override {
     // A topic or field the host rejects only drops that group or column; the rest of the log still imports.
@@ -81,7 +93,7 @@ class HostSink : public ap::SampleSink {
     if (topic) {
       group.topic = *topic;
       for (size_t i = 0; i < fields.size(); ++i) {
-        auto handle = host_.ensureField(*topic, displayName(fields[i]), toPrimitive(fields[i].type));
+        auto handle = host_.ensureField(*topic, fields[i].name, toPrimitive(fields[i].type));
         if (!handle) {
           continue;
         }
@@ -92,6 +104,7 @@ class HostSink : public ap::SampleSink {
           group.columns.push_back(i);
           group.handles.push_back(*handle);
           group.field_names.push_back(fields[i].name);
+        group.log_units.push_back(fields[i].unit);
         }
       }
     }
@@ -152,10 +165,16 @@ class HostSink : public ap::SampleSink {
       }
       for (size_t i = 0; i < group.handles.size(); ++i) {
         const auto field = doc.fields.find(group.field_names[i]);
-        if (field == doc.fields.end() || field->second.empty()) {
+        if (field == doc.fields.end()) {
           continue;
         }
-        if (auto status = host_.setFieldMetadata(group.handles[i], descriptionDocument(field->second)); !status) {
+        // The unit the log declares wins: it is the one this file's values are in. The metadata's fills the gaps.
+        const std::string& unit = group.log_units[i].empty() ? field->second.unit : group.log_units[i];
+        if (field->second.description.empty() && unit.empty()) {
+          continue;
+        }
+        if (auto status = host_.setFieldMetadata(group.handles[i], fieldDocument(field->second.description, unit));
+            !status) {
           return status.error();
         }
       }
@@ -164,29 +183,13 @@ class HostSink : public ap::SampleSink {
   }
 
  private:
-  /// "Roll" -> "Roll(deg)". PJ4 splits series paths on '/' and '.', so in a unit '/' becomes U+2215 ("m/s") and
-  /// '.' is dropped ("W.h" -> "Wh").
-  std::string displayName(const ap::FieldSpec& field) const {
-    if (!show_units_ || field.unit.empty()) {
-      return field.name;
-    }
-    std::string name = field.name + "(";
-    for (char ch : field.unit) {
-      if (ch == '/') {
-        name += "\xe2\x88\x95";
-      } else if (ch != '.') {
-        name += ch;
-      }
-    }
-    return name + ")";
-  }
-
   struct Group {
     std::string name;  // as declared by the parser, "GPS/0" for an instance of message GPS
     PJ::sdk::TopicHandle topic{};
     std::vector<PJ::sdk::FieldHandle> handles;  // only the columns the host accepted
     std::vector<size_t> columns;                // handles[i] is fed from values[columns[i]]
     std::vector<std::string> field_names;       // handles[i] is the field the log calls field_names[i]
+    std::vector<std::string> log_units;         // the unit the log gives handles[i]; empty when it gives none
     size_t field_count = 0;                     // columns the parser declared
   };
 
@@ -197,7 +200,6 @@ class HostSink : public ap::SampleSink {
   }
 
   const PJ::sdk::SourceWriteHostView& host_;
-  bool show_units_ = false;
   std::vector<Group> groups_;
   std::vector<PJ::sdk::BoundFieldValue> row_;
   std::string error_;

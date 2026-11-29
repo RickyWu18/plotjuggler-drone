@@ -64,10 +64,11 @@ LogMetadataResult parseJson(std::string_view text) {
     }
   }
 
-  const auto description_of = [](const nlohmann::json& item) {
-    const auto it = item.find("description");
+  const auto text_of = [](const nlohmann::json& item, const char* key) {
+    const auto it = item.find(key);
     return it != item.end() && it->is_string() ? collapse(it->get<std::string>()) : std::string{};
   };
+  const auto description_of = [&](const nlohmann::json& item) { return text_of(item, "description"); };
   const auto name_of = [](const nlohmann::json& item) {
     const auto it = item.find("name");
     return item.is_object() && it != item.end() && it->is_string() ? it->get<std::string>() : std::string{};
@@ -91,7 +92,7 @@ LogMetadataResult parseJson(std::string_view text) {
         if (field_name.empty()) {
           return fail(where + "a field has no \"name\"");
         }
-        message.fields[field_name] = description_of(field);
+        message.fields[field_name] = {description_of(field), text_of(field, "units")};
       }
     }
     result.metadata.messages[name] = std::move(message);
@@ -128,7 +129,8 @@ LogMetadataResult parseXml(std::string_view text) {
       if (field_name.empty()) {
         return fail(where + "a <field> has no \"name\"");
       }
-      message.fields[field_name] = collapse(field.child_value("description"));
+      message.fields[field_name] = {
+          collapse(field.child_value("description")), collapse(field.attribute("units").as_string())};
     }
     result.metadata.messages[name] = std::move(message);
   }

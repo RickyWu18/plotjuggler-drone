@@ -20,11 +20,6 @@ class ArdupilotDialog : public PJ::DialogPluginTyped {
  public:
   void setFilePath(const std::string& filepath);
 
-  /// Append the field's unit to its name, e.g. "Roll(deg)".
-  bool showUnits() const {
-    return show_units_;
-  }
-
   /// The user's mode-name entries (empty when no file is chosen or it could not be read), looked at before the
   /// built-in tables.
   const pj_drone::ardupilot::ModeOverrides& modeOverrides() const {
@@ -50,7 +45,6 @@ class ArdupilotDialog : public PJ::DialogPluginTyped {
   void onAccepted(std::string_view /*json*/) override {}
   void onRejected() override {}
 
-  bool onToggled(std::string_view name, bool checked) override;
   bool onTextChanged(std::string_view name, std::string_view text) override;
   bool onSelectionChanged(std::string_view name, const std::vector<std::string>& selected) override;
   bool onFileSelected(std::string_view name, std::string_view path) override;
@@ -70,7 +64,6 @@ class ArdupilotDialog : public PJ::DialogPluginTyped {
   std::string filepath_;
   std::string scanned_path_;
   std::string status_;
-  bool show_units_ = false;
 
   std::string mode_config_path_;
   std::string mode_config_error_;  // why mode_config_path_ was not used; empty when it was

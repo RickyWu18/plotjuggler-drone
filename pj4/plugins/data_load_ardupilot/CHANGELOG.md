@@ -15,6 +15,14 @@
 - The Loader Settings tab shows the ArduPilot commit the descriptions come from ("Description built from <8-character
   hash>"), and the full commit is stored in the dataset metadata as `log_messages_git_sha`.
 
+- Fields have a `unit`, shown in the same tooltip. It is the unit the log declares (FMTU); when the log gives none, the
+  `units` of the logger metadata is used.
+
+### Removed
+- The "Append units to series names" option and its `show_units` config key. Series names are now always the plain
+  field name (`Roll`, not `Roll(deg)`); a saved `show_units` is ignored. Layouts that refer to `Roll(deg)`-style
+  names need the plain names.
+
 ### Changed
 - Built against `plotjuggler_sdk` 1.2.0 (field and topic metadata). `min_sdk_required` is unchanged: a host without the
   metadata slots loads the log as before, only without descriptions.

@@ -13,7 +13,7 @@ constexpr const char* kJson = R"({
   "firmware": {"git_sha": "abc123", "git_branch": "master"},
   "logformats": [
     {"name": "ATT", "description": "Canonical  vehicle\n attitude",
-     "fields": [{"name": "Roll", "description": "achieved vehicle roll"}, {"name": "Pitch"}]},
+     "fields": [{"name": "Roll", "units": "deg", "description": "achieved vehicle roll"}, {"name": "Pitch"}]},
     {"name": "BARO"}
   ]})";
 
@@ -37,8 +37,10 @@ void expectSample(const ap::LogMetadata& metadata) {
   const auto& att = metadata.messages.at("ATT");
   EXPECT_EQ(att.description, "Canonical vehicle attitude");
   ASSERT_EQ(att.fields.size(), 2U);
-  EXPECT_EQ(att.fields.at("Roll"), "achieved vehicle roll");
-  EXPECT_EQ(att.fields.at("Pitch"), "");
+  EXPECT_EQ(att.fields.at("Roll").description, "achieved vehicle roll");
+  EXPECT_EQ(att.fields.at("Roll").unit, "deg");
+  EXPECT_EQ(att.fields.at("Pitch").description, "");
+  EXPECT_EQ(att.fields.at("Pitch").unit, "");
   EXPECT_TRUE(metadata.messages.at("BARO").fields.empty());
 }
 

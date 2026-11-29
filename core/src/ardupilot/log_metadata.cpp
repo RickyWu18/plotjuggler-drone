@@ -12,6 +12,7 @@ namespace {
 struct FieldDoc {
   const char* name;
   const char* description;
+  const char* unit;
 };
 struct MessageDoc {
   const char* name;
@@ -35,7 +36,7 @@ LogMetadata fromDoc(const VehicleDoc& doc) {
     MessageMetadata& out = metadata.messages[message.name];
     out.description = message.description;
     for (size_t j = 0; j < message.field_count; ++j) {
-      out.fields[message.fields[j].name] = message.fields[j].description;
+      out.fields[message.fields[j].name] = {message.fields[j].description, message.fields[j].unit};
     }
   }
   return metadata;

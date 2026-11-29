@@ -10,10 +10,16 @@
 
 namespace pj_drone::ardupilot {
 
-/// What the ArduPilot logger metadata says about one log message: its description and the description of each field.
+/// What the ArduPilot logger metadata says about one field.
+struct FieldMetadata {
+  std::string description;
+  std::string unit;  // e.g. "deg", "m/s"; empty when the metadata gives none
+};
+
+/// What the ArduPilot logger metadata says about one log message: its description and each of its fields.
 struct MessageMetadata {
   std::string description;
-  std::map<std::string, std::string> fields;  // field name (as the log names it) -> description
+  std::map<std::string, FieldMetadata> fields;  // field name (as the log names it) -> description and unit
 };
 
 /// The descriptions of the log messages of one ArduPilot build, from the upstream logger_metadata tool

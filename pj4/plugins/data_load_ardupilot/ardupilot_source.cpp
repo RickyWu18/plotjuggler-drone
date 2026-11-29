@@ -76,7 +76,7 @@ class ArdupilotSource : public PJ::FileSourceBase {
       return !runtimeHost().isStopRequested();
     };
 
-    ardupilot_detail::HostSink sink(writeHost(), dialog_.showUnits());
+    ardupilot_detail::HostSink sink(writeHost());
     ap::Parser parser(file.data(), file.size(), std::move(options), &sink);
 
     if (parser.result() == ap::Parser::Result::kSinkError) {

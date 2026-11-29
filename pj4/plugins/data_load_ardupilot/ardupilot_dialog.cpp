@@ -48,7 +48,6 @@ std::string ArdupilotDialog::saveConfig() const {
 std::string ArdupilotDialog::configJson(const std::string& filepath) const {
   return nlohmann::json{
       {"filepath", filepath},
-      {"show_units", show_units_},
       {"mode_config", mode_config_path_},
       {"log_metadata", log_metadata_path_}}
       .dump();
@@ -59,7 +58,6 @@ bool ArdupilotDialog::loadConfig(std::string_view config_json) {
   if (cfg.is_discarded()) {
     return false;
   }
-  show_units_ = cfg.value("show_units", false);
   setModeConfig(cfg.value("mode_config", std::string{}));
   setLogMetadata(cfg.value("log_metadata", std::string{}));
   setFilePath(cfg.value("filepath", std::string{}));
@@ -141,8 +139,6 @@ std::string ArdupilotDialog::widget_data() {
     wd.setLabel("labelConflict", text);
   }
 
-  wd.setChecked("cbShowUnits", show_units_);
-
   wd.setFilePicker(
       "btnModeConfig", "Choose...",
       "Mode names (*.json *.xml);;JSON files (*.json);;MAVLink XML (*.xml);;All files (*)", "Mode names file");
@@ -160,14 +156,6 @@ std::string ArdupilotDialog::widget_data() {
 
   wd.setLabel("labelStatus", status_);
   return wd.toJson();
-}
-
-bool ArdupilotDialog::onToggled(std::string_view name, bool checked) {
-  if (name == "cbShowUnits") {
-    show_units_ = checked;
-    return true;
-  }
-  return false;
 }
 
 bool ArdupilotDialog::onTextChanged(std::string_view name, std::string_view text) {
