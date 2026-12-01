@@ -1,0 +1,9 @@
+{
+  "id": "tf-ingest-repro",
+  "name": "TF Ingest Repro",
+  "version": "0.1.0",
+  "description": "Test toolbox: writes FrameTransforms through the toolbox write API to reproduce the TF ingest bug.",
+  "category": "toolbox",
+  "tags": ["tf", "repro", "test"],
+  "min_sdk_required": "0.34.1"
+}
