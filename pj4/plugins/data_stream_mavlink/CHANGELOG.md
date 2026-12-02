@@ -13,6 +13,9 @@
   "<port> (not found)" and starting fails with "Serial port <port> not found". Before, the first listed port replaced
   it, was opened and was saved. The port list is read again on start, so a device plugged in after the dialog listed
   the ports is found. (#27)
+- The baud list goes up to 921600 (230400, 460800 and 921600 added). A configured rate that is not in the list is
+  added to it and selected; before, the combo showed 1200 while the link used the
+  configured rate. (#27)
 
 ## [0.1.0] - 2026-10-03
 
