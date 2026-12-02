@@ -78,20 +78,7 @@ class MavlinkSource : public PJ::StreamSourceBase {
   PJ::Status onStart() override {
     const ConnectionConfig cfg = ConnectionConfig::fromJson(dialog_.saveConfig());
 
-    switch (cfg.mode) {
-      case Mode::kUdp:
-        transport_ = std::make_unique<mavlink_detail::UdpTransport>(static_cast<uint16_t>(cfg.udp_port));
-        break;
-      case Mode::kTcp:
-        transport_ = std::make_unique<mavlink_detail::TcpTransport>(cfg.tcp_host, static_cast<uint16_t>(cfg.tcp_port));
-        break;
-      case Mode::kSerial:
-        transport_ = std::make_unique<mavlink_detail::SerialTransport>(
-            dialog_.systemLocationOf(cfg.serial_port), cfg.serial_port, static_cast<unsigned>(cfg.baud));
-        break;
-    }
-
-    if (auto status = transport_->open(); !status) {
+    if (auto status = openTransport(cfg); !status) {
       transport_.reset();
       // PJ3 showed a message box for TCP and serial failures; a UDP bind failure was silent there.
       if (cfg.mode != Mode::kUdp) {
@@ -140,6 +127,31 @@ class MavlinkSource : public PJ::StreamSourceBase {
   }
 
  private:
+  PJ::Status openTransport(const ConnectionConfig& cfg) {
+    switch (cfg.mode) {
+      case Mode::kUdp:
+        transport_ = std::make_unique<mavlink_detail::UdpTransport>(static_cast<uint16_t>(cfg.udp_port));
+        break;
+      case Mode::kTcp:
+        transport_ = std::make_unique<mavlink_detail::TcpTransport>(cfg.tcp_host, static_cast<uint16_t>(cfg.tcp_port));
+        break;
+      case Mode::kSerial: {
+        if (cfg.serial_port.empty()) {
+          return PJ::unexpected(std::string("No serial port selected"));
+        }
+        // Listed again here: the device may have been plugged in after the dialog listed the ports.
+        const auto port = mavlink_detail::findSerialPort(cfg.serial_port);
+        if (!port) {
+          return PJ::unexpected("Serial port " + cfg.serial_port + " not found");
+        }
+        transport_ = std::make_unique<mavlink_detail::SerialTransport>(
+            port->system_location, port->name, static_cast<unsigned>(cfg.baud));
+        break;
+      }
+    }
+    return transport_->open();
+  }
+
   PJ::Status write(const mav::Message& message, int64_t recv_ns) {
     auto it = bindings_.find(message.topic);
     if (it == bindings_.end()) {

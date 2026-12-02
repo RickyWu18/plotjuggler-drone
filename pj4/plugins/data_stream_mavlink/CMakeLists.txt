@@ -21,8 +21,12 @@ pj_embed_file(data_stream_mavlink
 
 if(PJ_BUILD_TESTS)
   # The transports and the dialog are header-only, tested without a running host.
-  add_executable(data_stream_mavlink_test tests/transport_test.cpp)
+  add_executable(data_stream_mavlink_test tests/transport_test.cpp tests/mavlink_dialog_test.cpp)
   target_compile_options(data_stream_mavlink_test PRIVATE ${PJ_WARNING_FLAGS})
-  target_link_libraries(data_stream_mavlink_test PRIVATE plotjuggler_sdk::plugin_sdk asio::asio GTest::gtest_main)
+  # The dialog includes the manifest and .ui headers that the plugin target generates.
+  add_dependencies(data_stream_mavlink_test data_stream_mavlink)
+  target_include_directories(data_stream_mavlink_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+  target_link_libraries(data_stream_mavlink_test PRIVATE plotjuggler_sdk::plugin_sdk pj_drone::core
+    nlohmann_json::nlohmann_json asio::asio GTest::gtest_main)
   add_test(NAME data_stream_mavlink_test COMMAND data_stream_mavlink_test)
 endif()

@@ -9,6 +9,10 @@
   are still plotted as regular fields. (#26)
 - A link that stops receiving (TCP connection closed by the remote, serial device unplugged, read error) now ends the
   stream with an error naming the link. Before, the source kept running with no data and no error. (#27)
+- A saved serial port that is not plugged in when the config is restored is kept: the dialog shows it as
+  "<port> (not found)" and starting fails with "Serial port <port> not found". Before, the first listed port replaced
+  it, was opened and was saved. The port list is read again on start, so a device plugged in after the dialog listed
+  the ports is found. (#27)
 
 ## [0.1.0] - 2026-10-03
 

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <pj_plugins/sdk/dialog_plugin_typed.hpp>
 #include <pj_plugins/sdk/widget_data.hpp>
 #include <string>
@@ -80,13 +81,21 @@ class MavlinkDialog : public PJ::DialogPluginTyped {
     wd.setText("tcpHostEdit", cfg_.tcp_host);
     wd.setValue("tcpPortSpin", cfg_.tcp_port);
 
-    std::vector<std::string> names;
-    names.reserve(ports_.size());
+    // A saved port that is not plugged in stays selected, marked, instead of being replaced by the first one.
+    shown_ports_.clear();
     for (const auto& p : ports_) {
-      names.push_back(p.name);
+      shown_ports_.push_back(p.name);
     }
-    wd.setItems("portCombo", names);
-    wd.setCurrentIndex("portCombo", portIndex());
+    std::vector<std::string> port_items = shown_ports_;
+    if (!cfg_.serial_port.empty() &&
+        std::find(shown_ports_.begin(), shown_ports_.end(), cfg_.serial_port) == shown_ports_.end()) {
+      shown_ports_.push_back(cfg_.serial_port);
+      port_items.push_back(cfg_.serial_port + " (not found)");
+    }
+    const auto port_it = std::find(shown_ports_.begin(), shown_ports_.end(), cfg_.serial_port);
+    wd.setItems("portCombo", port_items);
+    wd.setCurrentIndex(
+        "portCombo", port_it == shown_ports_.end() ? 0 : static_cast<int>(port_it - shown_ports_.begin()));
 
     wd.setItems("baudCombo", baudItems());
     wd.setCurrentIndex("baudCombo", baudIndex());
@@ -127,8 +136,8 @@ class MavlinkDialog : public PJ::DialogPluginTyped {
 
   bool onIndexChanged(std::string_view name, int index) override {
     if (name == "portCombo") {
-      if (index >= 0 && static_cast<size_t>(index) < ports_.size()) {
-        cfg_.serial_port = ports_[static_cast<size_t>(index)].name;
+      if (index >= 0 && static_cast<size_t>(index) < shown_ports_.size()) {
+        cfg_.serial_port = shown_ports_[static_cast<size_t>(index)];
       }
     } else if (name == "baudCombo") {
       const auto& bauds = standardBaudRates();
@@ -160,16 +169,6 @@ class MavlinkDialog : public PJ::DialogPluginTyped {
     return true;
   }
 
-  /// System location (path to open) of a port listed in the combo, by its short name.
-  std::string systemLocationOf(const std::string& name) const {
-    for (const auto& p : ports_) {
-      if (p.name == name) {
-        return p.system_location;
-      }
-    }
-    return name;
-  }
-
  private:
   static const std::vector<int>& standardBaudRates() {
     static const std::vector<int> kBauds = {1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200};
@@ -190,28 +189,29 @@ class MavlinkDialog : public PJ::DialogPluginTyped {
     return it == bauds.end() ? 0 : static_cast<int>(it - bauds.begin());
   }
 
-  // Like QComboBox::setCurrentText on a non-editable combo: an unknown name leaves the first entry selected.
-  int portIndex() const {
-    for (size_t i = 0; i < ports_.size(); ++i) {
-      if (ports_[i].name == cfg_.serial_port) {
-        return static_cast<int>(i);
-      }
-    }
-    return 0;
-  }
-
+  // Never replaces a saved port: a layout restored before its device is plugged in keeps the name, so onStart()
+  // reports "not found" instead of opening whatever device is listed first.
   void refreshPorts() {
     ports_ = pj_drone::io::availableSerialPorts();
-    // The combo's current entry is what gets saved, as in PJ3 (portCombo->currentText()).
-    if (!ports_.empty()) {
-      cfg_.serial_port = ports_[static_cast<size_t>(portIndex())].name;
-    } else {
-      cfg_.serial_port.clear();
+    if (cfg_.serial_port.empty() && !ports_.empty()) {
+      cfg_.serial_port = ports_.front().name;
     }
   }
 
   ConnectionConfig cfg_;
   std::vector<pj_drone::io::SerialPortInfo> ports_;
+  // The port names behind the combo's items as last sent by widget_data(), so an index maps to what the user saw.
+  std::vector<std::string> shown_ports_;
 };
+
+/// The serial port currently present under `name` (the short name shown in the combo).
+inline std::optional<pj_drone::io::SerialPortInfo> findSerialPort(const std::string& name) {
+  for (auto& p : pj_drone::io::availableSerialPorts()) {
+    if (p.name == name) {
+      return p;
+    }
+  }
+  return std::nullopt;
+}
 
 }  // namespace mavlink_detail
