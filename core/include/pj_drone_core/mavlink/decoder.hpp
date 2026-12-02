@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -31,9 +30,6 @@ struct Message {
   std::string topic;  // "mav/<sysid>.<compid>/<MSG_NAME>"
   std::shared_ptr<const Schema> schema;
   std::vector<Value> values;  // parallel to *schema
-  /// Hardware time embedded in the payload (`time_usec` or `time_boot_ms`), in nanoseconds. Empty when the message
-  /// has none or it is zero; callers then use the receive time.
-  std::optional<int64_t> embedded_timestamp_ns;
 };
 
 /// Stateful MAVLink byte-stream parser (wraps mavlink_parse_char on channel 0, as the PJ3 plugin did).

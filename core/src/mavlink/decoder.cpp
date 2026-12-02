@@ -12,8 +12,6 @@ namespace pj_drone::mavlink {
 namespace {
 
 constexpr uint8_t kChannel = MAVLINK_COMM_0;
-constexpr const char* kFieldTimeUsec = "time_usec";
-constexpr const char* kFieldTimeBootMs = "time_boot_ms";
 // Indexed by MAVLINK_TYPE_* (0=CHAR, 1=UINT8, 2=INT8, 3=UINT16, 4=INT16, 5=UINT32, 6=INT32, 7=UINT64, 8=INT64,
 // 9=FLOAT, 10=DOUBLE).
 constexpr uint8_t kTypeSize[11] = {1, 1, 1, 2, 2, 4, 4, 8, 8, 4, 8};
@@ -94,32 +92,6 @@ std::shared_ptr<const Schema> buildSchema(const mavlink_message_info_t& info) {
   return schema;
 }
 
-// First pass of the PJ3 plugin: the first scalar time_usec (uint64) / time_boot_ms (uint32) field decides; a zero value
-// ends the search without a timestamp.
-std::optional<int64_t> findEmbeddedTimestamp(const mavlink_message_info_t& info, const char* payload) {
-  for (unsigned i = 0; i < info.num_fields; ++i) {
-    const mavlink_field_info_t& f = info.fields[i];
-    if (f.array_length != 0) {
-      continue;
-    }
-    if (std::strcmp(f.name, kFieldTimeUsec) == 0 && f.type == MAVLINK_TYPE_UINT64_T) {
-      const auto v = load<uint64_t>(payload, f.wire_offset);
-      if (v > 0) {
-        return static_cast<int64_t>(v) * 1000;
-      }
-      return std::nullopt;
-    }
-    if (std::strcmp(f.name, kFieldTimeBootMs) == 0 && f.type == MAVLINK_TYPE_UINT32_T) {
-      const auto v = load<uint32_t>(payload, f.wire_offset);
-      if (v > 0) {
-        return static_cast<int64_t>(v) * 1000000;
-      }
-      return std::nullopt;
-    }
-  }
-  return std::nullopt;
-}
-
 }  // namespace
 
 struct StreamParser::Impl {
@@ -139,7 +111,6 @@ struct StreamParser::Impl {
     m.compid = msg.compid;
     m.msgid = msg.msgid;
     m.topic = "mav/" + std::to_string(msg.sysid) + "." + std::to_string(msg.compid) + "/" + info->name;
-    m.embedded_timestamp_ns = findEmbeddedTimestamp(*info, payload);
 
     auto& schema = schemas[msg.msgid];
     if (!schema) {

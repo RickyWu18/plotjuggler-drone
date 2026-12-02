@@ -160,9 +160,8 @@ class MavlinkSource : public PJ::StreamSourceBase {
     for (size_t i = 0; i < message.values.size(); ++i) {
       row_.push_back({binding.fields[i], toValueRef(message.values[i])});
     }
-    const int64_t ts = message.embedded_timestamp_ns.value_or(recv_ns);
     return writeHost().appendBoundRecord(
-        binding.topic, PJ::Timestamp{ts}, PJ::Span<const PJ::sdk::BoundFieldValue>(row_));
+        binding.topic, PJ::Timestamp{recv_ns}, PJ::Span<const PJ::sdk::BoundFieldValue>(row_));
   }
 
   mavlink_detail::MavlinkDialog dialog_;
