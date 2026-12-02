@@ -110,6 +110,9 @@ class MavlinkSource : public PJ::StreamSourceBase {
     if (!transport_) {
       return PJ::okStatus();
     }
+    // Read before the drain: the io thread queues every chunk before it sets the error, so this drain still gets the
+    // bytes that arrived before the link failed. The host shows the returned error and stops the source.
+    const auto link_error = transport_->error();
     auto batch = transport_->queue.drain();
     while (!batch.empty()) {
       const auto& chunk = batch.front();
@@ -121,6 +124,9 @@ class MavlinkSource : public PJ::StreamSourceBase {
         }
       }
       batch.pop();
+    }
+    if (link_error) {
+      return PJ::unexpected(*link_error);
     }
     return PJ::okStatus();
   }

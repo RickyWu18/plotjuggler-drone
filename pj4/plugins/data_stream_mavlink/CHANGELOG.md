@@ -7,6 +7,8 @@
   `time_boot_ms` used that value, which is time since boot on most autopilots, while other messages (HEARTBEAT,
   SYS_STATUS, ...) used the receive time, so one stream mixed two clocks decades apart. `time_usec` / `time_boot_ms`
   are still plotted as regular fields. (#26)
+- A link that stops receiving (TCP connection closed by the remote, serial device unplugged, read error) now ends the
+  stream with an error naming the link. Before, the source kept running with no data and no error. (#27)
 
 ## [0.1.0] - 2026-10-03
 

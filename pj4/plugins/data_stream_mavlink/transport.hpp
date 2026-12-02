@@ -8,6 +8,8 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <pj_base/expected.hpp>
 #include <pj_plugins/sdk/streaming_source.hpp>
 #include <string>
@@ -36,7 +38,26 @@ class Transport {
   virtual PJ::Status open() = 0;
   virtual void close() = 0;
 
+  /// Why the link stopped receiving (read error, remote close), or nullopt while it is alive. Every chunk the link
+  /// received is pushed to `queue` before the error is set, so a drain after seeing it gets them all.
+  std::optional<std::string> error() const {
+    std::lock_guard lock(error_mutex_);
+    return error_;
+  }
+
   PJ::sdk::DrainQueue<Chunk> queue;
+
+ protected:
+  void fail(std::string message) {
+    std::lock_guard lock(error_mutex_);
+    if (!error_) {
+      error_ = std::move(message);
+    }
+  }
+
+ private:
+  mutable std::mutex error_mutex_;
+  std::optional<std::string> error_;
 };
 
 /// Shared io_context + thread plumbing for the three links.
@@ -103,7 +124,11 @@ class UdpTransport : public AsioTransport {
  private:
   void receive() {
     socket_.async_receive_from(asio::buffer(buffer_), sender_, [this](asio::error_code ec, size_t n) {
-      if (ec || stopped_) {
+      if (stopped_) {
+        return;
+      }
+      if (ec) {
+        fail("UDP port " + std::to_string(port_) + ": " + ec.message());
         return;
       }
       if (n > 0) {
@@ -162,7 +187,14 @@ class TcpTransport : public AsioTransport {
  private:
   void receive() {
     socket_.async_read_some(asio::buffer(buffer_.data(), 4096), [this](asio::error_code ec, size_t n) {
-      if (ec || stopped_) {
+      if (stopped_) {
+        return;
+      }
+      if (ec) {
+        const std::string target = host_ + ":" + std::to_string(port_);
+        fail(
+            ec == asio::error::eof ? "Connection closed by " + target
+                                   : "Connection to " + target + " lost: " + ec.message());
         return;
       }
       if (n > 0) {
@@ -221,7 +253,11 @@ class SerialTransport : public AsioTransport {
  private:
   void receive() {
     port_.async_read_some(asio::buffer(buffer_.data(), 4096), [this](asio::error_code ec, size_t n) {
-      if (ec || stopped_) {
+      if (stopped_) {
+        return;
+      }
+      if (ec) {
+        fail("Serial port " + display_name_ + " lost: " + ec.message());
         return;
       }
       if (n > 0) {

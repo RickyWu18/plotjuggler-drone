@@ -18,3 +18,11 @@ pj_embed_file(data_stream_mavlink
   HEADER   generated/mavlink_connect_ui.hpp
   VAR_NAME kMavlinkConnectUi
 )
+
+if(PJ_BUILD_TESTS)
+  # The transports and the dialog are header-only, tested without a running host.
+  add_executable(data_stream_mavlink_test tests/transport_test.cpp)
+  target_compile_options(data_stream_mavlink_test PRIVATE ${PJ_WARNING_FLAGS})
+  target_link_libraries(data_stream_mavlink_test PRIVATE plotjuggler_sdk::plugin_sdk asio::asio GTest::gtest_main)
+  add_test(NAME data_stream_mavlink_test COMMAND data_stream_mavlink_test)
+endif()
