@@ -34,7 +34,7 @@ size_t indexOf(const mav::Message& m, const std::string& name) {
 
 }  // namespace
 
-TEST(MavlinkDecoder, DecodesAttitudeWithBootTimeAndNativeTypes) {
+TEST(MavlinkDecoder, DecodesAttitudeWithNativeTypes) {
   mavlink_message_t msg;
   mavlink_msg_attitude_pack(7, 3, &msg, 1500, 0.5F, -0.25F, 1.0F, 0.1F, 0.2F, 0.3F);
 
@@ -47,8 +47,6 @@ TEST(MavlinkDecoder, DecodesAttitudeWithBootTimeAndNativeTypes) {
   EXPECT_EQ(m.topic, "mav/7.3/ATTITUDE");
   EXPECT_EQ(m.sysid, 7);
   EXPECT_EQ(m.compid, 3);
-  ASSERT_TRUE(m.embedded_timestamp_ns.has_value());
-  EXPECT_EQ(*m.embedded_timestamp_ns, 1500LL * 1000000LL);
 
   ASSERT_EQ(m.values.size(), m.schema->size());
   const size_t roll = indexOf(m, "roll");
@@ -60,18 +58,7 @@ TEST(MavlinkDecoder, DecodesAttitudeWithBootTimeAndNativeTypes) {
   EXPECT_EQ(std::get<uint32_t>(m.values[boot]), 1500U);
 }
 
-TEST(MavlinkDecoder, ZeroEmbeddedTimeMeansNoTimestamp) {
-  mavlink_message_t msg;
-  mavlink_msg_attitude_pack(1, 1, &msg, 0, 0, 0, 0, 0, 0, 0);
-
-  mav::StreamParser parser;
-  parser.reset();
-  const auto out = parse(parser, toBytes(msg));
-  ASSERT_EQ(out.size(), 1U);
-  EXPECT_FALSE(out[0].embedded_timestamp_ns.has_value());
-}
-
-TEST(MavlinkDecoder, TimeUsecIsConvertedToNanoseconds) {
+TEST(MavlinkDecoder, TimeUsecIsDecodedAsRegularField) {
   mavlink_message_t msg;
   const float q[4] = {1.0F, 0.0F, 0.0F, 0.0F};
   const float cov[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
@@ -81,25 +68,11 @@ TEST(MavlinkDecoder, TimeUsecIsConvertedToNanoseconds) {
   parser.reset();
   const auto out = parse(parser, toBytes(msg));
   ASSERT_EQ(out.size(), 1U);
-  ASSERT_TRUE(out[0].embedded_timestamp_ns.has_value());
-  EXPECT_EQ(*out[0].embedded_timestamp_ns, 1700000000123456000LL);
   const size_t usec = indexOf(out[0], "time_usec");
   EXPECT_EQ(std::get<uint64_t>(out[0].values[usec]), 1700000000123456ULL);
 }
 
-TEST(MavlinkDecoder, SystemTimeUsesBootTimeNotUnixTime) {
-  mavlink_message_t msg;
-  mavlink_msg_system_time_pack(1, 1, &msg, 1700000000123456ULL, 42);
-
-  mav::StreamParser parser;
-  parser.reset();
-  const auto out = parse(parser, toBytes(msg));
-  ASSERT_EQ(out.size(), 1U);
-  ASSERT_TRUE(out[0].embedded_timestamp_ns.has_value());
-  EXPECT_EQ(*out[0].embedded_timestamp_ns, 42LL * 1000000LL);
-}
-
-TEST(MavlinkDecoder, MessageWithoutTimeFieldHasNoEmbeddedTimestamp) {
+TEST(MavlinkDecoder, DecodesHeartbeat) {
   mavlink_message_t msg;
   mavlink_msg_heartbeat_pack(1, 1, &msg, MAV_TYPE_QUADROTOR, MAV_AUTOPILOT_ARDUPILOTMEGA, 81, 5, MAV_STATE_ACTIVE);
 
@@ -108,7 +81,6 @@ TEST(MavlinkDecoder, MessageWithoutTimeFieldHasNoEmbeddedTimestamp) {
   const auto out = parse(parser, toBytes(msg));
   ASSERT_EQ(out.size(), 1U);
   EXPECT_EQ(out[0].topic, "mav/1.1/HEARTBEAT");
-  EXPECT_FALSE(out[0].embedded_timestamp_ns.has_value());
   const size_t custom = indexOf(out[0], "custom_mode");
   EXPECT_EQ(std::get<uint32_t>(out[0].values[custom]), 5U);
 }
@@ -155,7 +127,7 @@ TEST(MavlinkDecoder, ReassemblesFramesSplitAcrossFeeds) {
   EXPECT_LE(out.size(), 1U);
   parser.feed(bytes.data() + half, bytes.size() - half, out);
   ASSERT_EQ(out.size(), 2U);
-  EXPECT_EQ(*out[1].embedded_timestamp_ns, 200LL * 1000000LL);
+  EXPECT_EQ(std::get<uint32_t>(out[1].values[indexOf(out[1], "time_boot_ms")]), 200U);
 }
 
 TEST(MavlinkDecoder, GarbageBytesProduceNoMessages) {

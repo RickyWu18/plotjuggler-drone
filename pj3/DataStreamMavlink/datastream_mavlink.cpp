@@ -272,32 +272,7 @@ void DataStreamMavlink::onMessageDecoded(mavlink_message_t msg, double recvTimeS
   const std::string prefix =
       std::string("mav/") + std::to_string(msg.sysid) + "." + std::to_string(msg.compid) + "/" + info->name;
 
-  // First pass: detect embedded hardware timestamp
-  double timestamp = recvTimeSec;
-  for (unsigned i = 0; i < info->num_fields; ++i) {
-    const mavlink_field_info_t& f = info->fields[i];
-    if (f.array_length != 0) {
-      continue;
-    }
-    if (std::strcmp(f.name, Mav::FIELD_TIME_USEC) == 0 && f.type == MAVLINK_TYPE_UINT64_T) {
-      uint64_t v;
-      std::memcpy(&v, payload + f.wire_offset, 8);
-      if (v > 0) {
-        timestamp = static_cast<double>(v) * 1e-6;
-      }
-      break;
-    }
-    if (std::strcmp(f.name, Mav::FIELD_TIME_BOOT_MS) == 0 && f.type == MAVLINK_TYPE_UINT32_T) {
-      uint32_t v;
-      std::memcpy(&v, payload + f.wire_offset, 4);
-      if (v > 0) {
-        timestamp = static_cast<double>(v) * 1e-3;
-      }
-      break;
-    }
-  }
-
-  // Second pass: push all numeric fields into dataMap (under mutex).
+  // Push all numeric fields into dataMap (under mutex).
   // The lock is released before this function returns so that batchProcessed
   // (which emits dataReceived) is never called while the mutex is held.
   std::lock_guard<std::mutex> lock(mutex());
@@ -379,7 +354,7 @@ void DataStreamMavlink::onMessageDecoded(mavlink_message_t msg, double recvTimeS
           break;
         }
       }
-      dataMap().getOrCreateNumeric(key).pushBack({timestamp, value});
+      dataMap().getOrCreateNumeric(key).pushBack({recvTimeSec, value});
     }
   }
 }

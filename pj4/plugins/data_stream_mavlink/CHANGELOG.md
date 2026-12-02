@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- All messages are stamped with the wall-clock receive time. Before, a message with a non-zero `time_usec` /
+  `time_boot_ms` used that value, which is time since boot on most autopilots, while other messages (HEARTBEAT,
+  SYS_STATUS, ...) used the receive time, so one stream mixed two clocks decades apart. `time_usec` / `time_boot_ms`
+  are still plotted as regular fields. (#26)
+
 ## [0.1.0] - 2026-10-03
 
 ### Added

@@ -16,8 +16,5 @@ constexpr uint16_t CMD_REQUEST_MESSAGE = 512;
 
 constexpr uint32_t MSGID_MESSAGE_INTERVAL = 244;
 
-constexpr const char* FIELD_TIME_USEC = "time_usec";
-constexpr const char* FIELD_TIME_BOOT_MS = "time_boot_ms";
-
 constexpr uint8_t TYPE_SIZE[11] = {1, 1, 1, 2, 2, 4, 4, 8, 8, 4, 8};
 }  // namespace Mav
