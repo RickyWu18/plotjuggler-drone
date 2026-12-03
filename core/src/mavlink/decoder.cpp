@@ -11,7 +11,6 @@ namespace pj_drone::mavlink {
 
 namespace {
 
-constexpr uint8_t kChannel = MAVLINK_COMM_0;
 // Indexed by MAVLINK_TYPE_* (0=CHAR, 1=UINT8, 2=INT8, 3=UINT16, 4=INT16, 5=UINT32, 6=INT32, 7=UINT64, 8=INT64,
 // 9=FLOAT, 10=DOUBLE).
 constexpr uint8_t kTypeSize[11] = {1, 1, 1, 2, 2, 4, 4, 8, 8, 4, 8};
@@ -95,9 +94,32 @@ std::shared_ptr<const Schema> buildSchema(const mavlink_message_info_t& info) {
 }  // namespace
 
 struct StreamParser::Impl {
-  mavlink_status_t status{};
+  // Framing state owned by this parser. mavlink_parse_char() would keep it in the library's per-channel static
+  // arrays, shared by every parser in the module, so two streams parsed at once would corrupt each other's frames.
+  mavlink_message_t rx_buffer{};
+  mavlink_status_t rx_status{};
+  // Copies of the last complete frame and of the status at that point, written by mavlink_frame_char_buffer().
   mavlink_message_t msg{};
+  mavlink_status_t msg_status{};
   std::unordered_map<uint32_t, std::shared_ptr<const Schema>> schemas;
+
+  // mavlink_parse_char() on this parser's own buffers: a frame with a bad CRC or signature is dropped, and a STX byte
+  // that ended it starts the next frame.
+  bool parseChar(uint8_t c) {
+    const uint8_t result = mavlink_frame_char_buffer(&rx_buffer, &rx_status, c, &msg, &msg_status);
+    if (result == MAVLINK_FRAMING_BAD_CRC || result == MAVLINK_FRAMING_BAD_SIGNATURE) {
+      rx_status.parse_error++;
+      rx_status.msg_received = MAVLINK_FRAMING_INCOMPLETE;
+      rx_status.parse_state = MAVLINK_PARSE_STATE_IDLE;
+      if (c == MAVLINK_STX) {
+        rx_status.parse_state = MAVLINK_PARSE_STATE_GOT_STX;
+        rx_buffer.len = 0;
+        mavlink_start_checksum(&rx_buffer);
+      }
+      return false;
+    }
+    return result == MAVLINK_FRAMING_OK;
+  }
 
   void decode(std::vector<Message>& out) {
     const mavlink_message_info_t* info = mavlink_get_message_info(&msg);
@@ -138,14 +160,15 @@ StreamParser::StreamParser() : impl_(std::make_unique<Impl>()) {}
 StreamParser::~StreamParser() = default;
 
 void StreamParser::reset() {
-  mavlink_reset_channel_status(kChannel);
-  impl_->status = {};
+  impl_->rx_buffer = {};
+  impl_->rx_status = {};
   impl_->msg = {};
+  impl_->msg_status = {};
 }
 
 void StreamParser::feed(const uint8_t* data, size_t size, std::vector<Message>& out) {
   for (size_t i = 0; i < size; ++i) {
-    if (mavlink_parse_char(kChannel, data[i], &impl_->msg, &impl_->status)) {
+    if (impl_->parseChar(data[i])) {
       impl_->decode(out);
     }
   }

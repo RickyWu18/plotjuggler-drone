@@ -16,6 +16,9 @@
 - The baud list goes up to 921600 (230400, 460800 and 921600 added). A configured rate that is not in the list is
   added to it and selected; before, the combo showed 1200 while the link used the
   configured rate. (#27)
+- Two MAVLink streams running at once no longer drop each other's messages. Every parser shared the MAVLink library's
+  global framing state for channel 0, so bytes from one link broke the frames of the other, and starting one stream
+  reset the other's partial frame. Each parser now keeps its own state.
 
 ## [0.1.0] - 2026-10-03
 
