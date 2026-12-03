@@ -9,6 +9,7 @@
 #include <pj_plugins/sdk/widget_data.hpp>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "mavlink_connect_ui.hpp"  // generated
@@ -52,6 +53,61 @@ struct ConnectionConfig {
   }
 };
 
+/// A combo's entries: the value behind each item and the label shown for it.
+template <class T>
+struct Choices {
+  std::vector<T> values;
+  std::vector<std::string> labels;
+
+  void add(T value, std::string label) {
+    values.push_back(std::move(value));
+    labels.push_back(std::move(label));
+  }
+
+  bool contains(const T& value) const {
+    return std::find(values.begin(), values.end(), value) != values.end();
+  }
+
+  int indexOf(const T& value) const {
+    const auto it = std::find(values.begin(), values.end(), value);
+    return it == values.end() ? 0 : static_cast<int>(it - values.begin());
+  }
+
+  std::optional<T> at(int index) const {
+    if (index < 0 || static_cast<size_t>(index) >= values.size()) {
+      return std::nullopt;
+    }
+    return values[static_cast<size_t>(index)];
+  }
+};
+
+/// The ports present, plus a saved one that is not plugged in, marked, so it stays selected.
+inline Choices<std::string> portChoices(
+    const std::vector<pj_drone::io::SerialPortInfo>& present, const std::string& saved) {
+  Choices<std::string> choices;
+  for (const auto& port : present) {
+    choices.add(port.name, port.name);
+  }
+  if (!saved.empty() && !choices.contains(saved)) {
+    choices.add(saved, saved + " (not found)");
+  }
+  return choices;
+}
+
+/// The standard rates, plus a saved non-standard one inserted in order. Rates above 115200 are common on MAVLink
+/// radios and USB links.
+inline Choices<int> baudChoices(int saved) {
+  std::vector<int> rates = {1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600};
+  if (std::find(rates.begin(), rates.end(), saved) == rates.end()) {
+    rates.insert(std::upper_bound(rates.begin(), rates.end(), saved), saved);
+  }
+  Choices<int> choices;
+  for (int rate : rates) {
+    choices.add(rate, std::to_string(rate));
+  }
+  return choices;
+}
+
 /// Connection dialog: transport choice (UDP / TCP / Serial) and its settings.
 class MavlinkDialog : public PJ::DialogPluginTyped {
  public:
@@ -81,34 +137,10 @@ class MavlinkDialog : public PJ::DialogPluginTyped {
     wd.setText("tcpHostEdit", cfg_.tcp_host);
     wd.setValue("tcpPortSpin", cfg_.tcp_port);
 
-    // A saved port that is not plugged in stays selected, marked, instead of being replaced by the first one.
-    shown_ports_.clear();
-    for (const auto& p : ports_) {
-      shown_ports_.push_back(p.name);
-    }
-    std::vector<std::string> port_items = shown_ports_;
-    if (!cfg_.serial_port.empty() &&
-        std::find(shown_ports_.begin(), shown_ports_.end(), cfg_.serial_port) == shown_ports_.end()) {
-      shown_ports_.push_back(cfg_.serial_port);
-      port_items.push_back(cfg_.serial_port + " (not found)");
-    }
-    const auto port_it = std::find(shown_ports_.begin(), shown_ports_.end(), cfg_.serial_port);
-    wd.setItems("portCombo", port_items);
-    wd.setCurrentIndex(
-        "portCombo", port_it == shown_ports_.end() ? 0 : static_cast<int>(port_it - shown_ports_.begin()));
-
-    // A configured rate missing from the standard list is shown, in order, rather than displayed as the first one.
-    shown_bauds_ = standardBaudRates();
-    if (std::find(shown_bauds_.begin(), shown_bauds_.end(), cfg_.baud) == shown_bauds_.end()) {
-      shown_bauds_.insert(std::upper_bound(shown_bauds_.begin(), shown_bauds_.end(), cfg_.baud), cfg_.baud);
-    }
-    std::vector<std::string> baud_items;
-    for (int b : shown_bauds_) {
-      baud_items.push_back(std::to_string(b));
-    }
-    const auto baud_it = std::find(shown_bauds_.begin(), shown_bauds_.end(), cfg_.baud);
-    wd.setItems("baudCombo", baud_items);
-    wd.setCurrentIndex("baudCombo", static_cast<int>(baud_it - shown_bauds_.begin()));
+    wd.setItems("portCombo", port_choices_.labels);
+    wd.setCurrentIndex("portCombo", port_choices_.indexOf(cfg_.serial_port));
+    wd.setItems("baudCombo", baud_choices_.labels);
+    wd.setCurrentIndex("baudCombo", baud_choices_.indexOf(cfg_.baud));
     return wd.toJson();
   }
 
@@ -146,12 +178,12 @@ class MavlinkDialog : public PJ::DialogPluginTyped {
 
   bool onIndexChanged(std::string_view name, int index) override {
     if (name == "portCombo") {
-      if (index >= 0 && static_cast<size_t>(index) < shown_ports_.size()) {
-        cfg_.serial_port = shown_ports_[static_cast<size_t>(index)];
+      if (auto port = port_choices_.at(index)) {
+        cfg_.serial_port = std::move(*port);
       }
     } else if (name == "baudCombo") {
-      if (index >= 0 && static_cast<size_t>(index) < shown_bauds_.size()) {
-        cfg_.baud = shown_bauds_[static_cast<size_t>(index)];
+      if (auto baud = baud_choices_.at(index)) {
+        cfg_.baud = *baud;
       }
     }
     return false;
@@ -174,42 +206,27 @@ class MavlinkDialog : public PJ::DialogPluginTyped {
 
   bool loadConfig(std::string_view config_json) override {
     cfg_ = ConnectionConfig::fromJson(config_json);
+    baud_choices_ = baudChoices(cfg_.baud);
     refreshPorts();
     return true;
   }
 
  private:
-  // Sorted ascending. Rates above 115200 are common on MAVLink radios and USB links.
-  static const std::vector<int>& standardBaudRates() {
-    static const std::vector<int> kBauds = {1200,  2400,   4800,   9600,   19200, 38400,
-                                            57600, 115200, 230400, 460800, 921600};
-    return kBauds;
-  }
-
   // Never replaces a saved port: a layout restored before its device is plugged in keeps the name, so onStart()
   // reports "not found" instead of opening whatever device is listed first.
   void refreshPorts() {
-    ports_ = pj_drone::io::availableSerialPorts();
-    if (cfg_.serial_port.empty() && !ports_.empty()) {
-      cfg_.serial_port = ports_.front().name;
+    const auto present = pj_drone::io::availableSerialPorts();
+    if (cfg_.serial_port.empty() && !present.empty()) {
+      cfg_.serial_port = present.front().name;
     }
+    port_choices_ = portChoices(present, cfg_.serial_port);
   }
 
   ConnectionConfig cfg_;
-  std::vector<pj_drone::io::SerialPortInfo> ports_;
-  // The values behind the combos' items as last sent by widget_data(), so an index maps to what the user saw.
-  std::vector<std::string> shown_ports_;
-  std::vector<int> shown_bauds_;
+  // Rebuilt only when the options change (config loaded, ports refreshed), so an index always maps to what the user
+  // sees, and an off-list value stays listed after the user picks another one.
+  Choices<std::string> port_choices_;
+  Choices<int> baud_choices_ = baudChoices(cfg_.baud);
 };
-
-/// The serial port currently present under `name` (the short name shown in the combo).
-inline std::optional<pj_drone::io::SerialPortInfo> findSerialPort(const std::string& name) {
-  for (auto& p : pj_drone::io::availableSerialPorts()) {
-    if (p.name == name) {
-      return p;
-    }
-  }
-  return std::nullopt;
-}
 
 }  // namespace mavlink_detail

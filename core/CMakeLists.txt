@@ -90,6 +90,7 @@ if(PJ_BUILD_TESTS)
     tests/log_tools_test.cpp
     tests/mavlink_decoder_test.cpp
     tests/mode_xml_test.cpp
+    tests/serial_ports_test.cpp
     tests/sha256_test.cpp
     tests/vehicle_test.cpp)
   target_compile_definitions(pj_drone_core_test PRIVATE PJ_ARDUPILOTMEGA_XML="${PJ_MODE_TABLES_XML}")

@@ -108,7 +108,7 @@ struct StreamParser::Impl {
   bool parseChar(uint8_t c) {
     const uint8_t result = mavlink_frame_char_buffer(&rx_buffer, &rx_status, c, &msg, &msg_status);
     if (result == MAVLINK_FRAMING_BAD_CRC || result == MAVLINK_FRAMING_BAD_SIGNATURE) {
-      rx_status.parse_error++;
+      _mav_parse_error(&rx_status);
       rx_status.msg_received = MAVLINK_FRAMING_INCOMPLETE;
       rx_status.parse_state = MAVLINK_PARSE_STATE_IDLE;
       if (c == MAVLINK_STX) {

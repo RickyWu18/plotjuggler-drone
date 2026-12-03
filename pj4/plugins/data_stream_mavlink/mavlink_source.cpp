@@ -17,6 +17,7 @@ namespace {
 namespace mav = pj_drone::mavlink;
 using mavlink_detail::ConnectionConfig;
 using mavlink_detail::Mode;
+using mavlink_detail::Transport;
 
 PJ::PrimitiveType toPrimitive(mav::ValueType type) {
   switch (type) {
@@ -78,15 +79,17 @@ class MavlinkSource : public PJ::StreamSourceBase {
   PJ::Status onStart() override {
     const ConnectionConfig cfg = ConnectionConfig::fromJson(dialog_.saveConfig());
 
-    if (auto status = openTransport(cfg); !status) {
-      transport_.reset();
+    auto transport = makeTransport(cfg);
+    const PJ::Status status = transport ? (*transport)->open() : PJ::Status(PJ::unexpected(transport.error()));
+    if (!status) {
       // PJ3 showed a message box for TCP and serial failures; a UDP bind failure was silent there.
       if (cfg.mode != Mode::kUdp) {
         runtimeHost().showWarning("MAVLink Streamer", status.error());
       }
-      return PJ::unexpected(status.error());
+      return status;
     }
 
+    transport_ = std::move(*transport);
     parser_.reset();
     bindings_.clear();
     return PJ::okStatus();
@@ -97,12 +100,12 @@ class MavlinkSource : public PJ::StreamSourceBase {
     if (!transport_) {
       return PJ::okStatus();
     }
-    // Read before the drain: the io thread queues every chunk before it sets the error, so this drain still gets the
-    // bytes that arrived before the link failed. The host shows the returned error and stops the source.
-    const auto link_error = transport_->error();
     auto batch = transport_->queue.drain();
     while (!batch.empty()) {
       const auto& chunk = batch.front();
+      if (chunk.error) {
+        return PJ::unexpected(*chunk.error);  // the host shows it and stops the source
+      }
       messages_.clear();
       parser_.feed(chunk.data.data(), chunk.data.size(), messages_);
       for (const auto& message : messages_) {
@@ -111,9 +114,6 @@ class MavlinkSource : public PJ::StreamSourceBase {
         }
       }
       batch.pop();
-    }
-    if (link_error) {
-      return PJ::unexpected(*link_error);
     }
     return PJ::okStatus();
   }
@@ -127,29 +127,29 @@ class MavlinkSource : public PJ::StreamSourceBase {
   }
 
  private:
-  PJ::Status openTransport(const ConnectionConfig& cfg) {
+  using TransportPtr = std::unique_ptr<Transport>;
+
+  static PJ::Expected<TransportPtr> makeTransport(const ConnectionConfig& cfg) {
     switch (cfg.mode) {
       case Mode::kUdp:
-        transport_ = std::make_unique<mavlink_detail::UdpTransport>(static_cast<uint16_t>(cfg.udp_port));
-        break;
+        return TransportPtr(std::make_unique<mavlink_detail::UdpTransport>(static_cast<uint16_t>(cfg.udp_port)));
       case Mode::kTcp:
-        transport_ = std::make_unique<mavlink_detail::TcpTransport>(cfg.tcp_host, static_cast<uint16_t>(cfg.tcp_port));
-        break;
+        return TransportPtr(
+            std::make_unique<mavlink_detail::TcpTransport>(cfg.tcp_host, static_cast<uint16_t>(cfg.tcp_port)));
       case Mode::kSerial: {
         if (cfg.serial_port.empty()) {
           return PJ::unexpected(std::string("No serial port selected"));
         }
         // Listed again here: the device may have been plugged in after the dialog listed the ports.
-        const auto port = mavlink_detail::findSerialPort(cfg.serial_port);
+        auto port = pj_drone::io::findSerialPort(cfg.serial_port);
         if (!port) {
           return PJ::unexpected("Serial port " + cfg.serial_port + " not found");
         }
-        transport_ = std::make_unique<mavlink_detail::SerialTransport>(
-            port->system_location, port->name, static_cast<unsigned>(cfg.baud));
-        break;
+        return TransportPtr(
+            std::make_unique<mavlink_detail::SerialTransport>(std::move(*port), static_cast<unsigned>(cfg.baud)));
       }
     }
-    return transport_->open();
+    return PJ::unexpected(std::string("Unknown transport"));
   }
 
   PJ::Status write(const mav::Message& message, int64_t recv_ns) {
@@ -183,7 +183,7 @@ class MavlinkSource : public PJ::StreamSourceBase {
   }
 
   mavlink_detail::MavlinkDialog dialog_;
-  std::unique_ptr<mavlink_detail::Transport> transport_;
+  std::unique_ptr<Transport> transport_;
   mav::StreamParser parser_;
   std::vector<mav::Message> messages_;
   std::map<std::string, TopicBinding> bindings_;

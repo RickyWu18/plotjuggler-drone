@@ -61,8 +61,44 @@ TEST(MavlinkDialogTest, NonStandardBaudIsShownInOrderAndKept) {
   EXPECT_EQ(ConnectionConfig::fromJson(dialog.saveConfig()).baud, 250000);
 }
 
-TEST(MavlinkDialogTest, SerialPortNotPresentIsNotFound) {
-  EXPECT_FALSE(mavlink_detail::findSerialPort(kMissingPort).has_value());
+TEST(MavlinkDialogTest, OffListEntriesSurviveARerender) {
+  MavlinkDialog dialog;
+  ASSERT_TRUE(dialog.loadConfig(R"({"transport": 1, "baud": 250000, "serial_port": "PJ_TEST_NO_SUCH_PORT"})"));
+  const auto before = widgets(dialog);
+  dialog.onIndexChanged("baudCombo", before.at("baudCombo").at("current_index").get<int>() + 1);
+  dialog.onIndexChanged("portCombo", 0);
+  ASSERT_TRUE(dialog.onToggled("radioSerial", true));  // the host re-renders after a true return
+
+  const auto after = widgets(dialog);
+  EXPECT_EQ(after.at("baudCombo").at("items"), before.at("baudCombo").at("items"));
+  EXPECT_EQ(after.at("portCombo").at("items"), before.at("portCombo").at("items"));
+}
+
+TEST(MavlinkChoicesTest, MissingSavedPortIsAppendedAndMarked) {
+  const std::vector<pj_drone::io::SerialPortInfo> present = {{"COM1", "\\\\.\\COM1"}, {"COM3", "\\\\.\\COM3"}};
+  const auto choices = mavlink_detail::portChoices(present, "COM7");
+  EXPECT_EQ(choices.values, (std::vector<std::string>{"COM1", "COM3", "COM7"}));
+  EXPECT_EQ(choices.labels, (std::vector<std::string>{"COM1", "COM3", "COM7 (not found)"}));
+  EXPECT_EQ(choices.indexOf("COM7"), 2);
+}
+
+TEST(MavlinkChoicesTest, PresentSavedPortIsNotDuplicated) {
+  const std::vector<pj_drone::io::SerialPortInfo> present = {{"COM1", "\\\\.\\COM1"}, {"COM3", "\\\\.\\COM3"}};
+  const auto choices = mavlink_detail::portChoices(present, "COM3");
+  EXPECT_EQ(choices.labels, (std::vector<std::string>{"COM1", "COM3"}));
+  EXPECT_EQ(choices.indexOf("COM3"), 1);
+}
+
+TEST(MavlinkChoicesTest, StandardBaudIsNotDuplicated) {
+  const auto choices = mavlink_detail::baudChoices(57600);
+  EXPECT_EQ(std::count(choices.values.begin(), choices.values.end(), 57600), 1);
+  EXPECT_EQ(choices.values.size(), 11U);
+}
+
+TEST(MavlinkChoicesTest, OutOfRangeIndexHasNoValue) {
+  const auto choices = mavlink_detail::baudChoices(57600);
+  EXPECT_FALSE(choices.at(-1).has_value());
+  EXPECT_FALSE(choices.at(static_cast<int>(choices.values.size())).has_value());
 }
 
 }  // namespace

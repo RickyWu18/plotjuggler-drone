@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace pj_drone::io {
@@ -14,5 +16,8 @@ struct SerialPortInfo {
 
 /// Serial ports currently present on the machine, sorted by name.
 std::vector<SerialPortInfo> availableSerialPorts();
+
+/// The port currently present under its short `name`, or nullopt when it is not plugged in.
+std::optional<SerialPortInfo> findSerialPort(std::string_view name);
 
 }  // namespace pj_drone::io
