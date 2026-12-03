@@ -32,8 +32,8 @@ struct Message {
   std::vector<Value> values;  // parallel to *schema
 };
 
-/// Stateful MAVLink byte-stream parser (wraps mavlink_parse_char on channel 0, as the PJ3 plugin did).
-/// The MAVLink library keeps its framing state per channel, globally: only one StreamParser may be active at a time.
+/// Stateful MAVLink byte-stream parser. Each instance owns its framing state, so any number of parsers may run at once,
+/// each on its own thread; a single instance is not thread-safe.
 class StreamParser {
  public:
   StreamParser();

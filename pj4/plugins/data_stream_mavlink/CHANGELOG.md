@@ -7,6 +7,18 @@
   `time_boot_ms` used that value, which is time since boot on most autopilots, while other messages (HEARTBEAT,
   SYS_STATUS, ...) used the receive time, so one stream mixed two clocks decades apart. `time_usec` / `time_boot_ms`
   are still plotted as regular fields. (#26)
+- A link that stops receiving (TCP connection closed by the remote, serial device unplugged, read error) now ends the
+  stream with an error naming the link. Before, the source kept running with no data and no error. (#27)
+- A saved serial port that is not plugged in when the config is restored is kept: the dialog shows it as
+  "<port> (not found)" and starting fails with "Serial port <port> not found". Before, the first listed port replaced
+  it, was opened and was saved. The port list is read again on start, so a device plugged in after the dialog listed
+  the ports is found. (#27)
+- The baud list goes up to 921600 (230400, 460800 and 921600 added). A configured rate that is not in the list is
+  added to it and selected; before, the combo showed 1200 while the link used the
+  configured rate. (#27)
+- Two MAVLink streams running at once no longer drop each other's messages. Every parser shared the MAVLink library's
+  global framing state for channel 0, so bytes from one link broke the frames of the other, and starting one stream
+  reset the other's partial frame. Each parser now keeps its own state.
 
 ## [0.1.0] - 2026-10-03
 

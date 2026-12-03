@@ -130,6 +130,46 @@ TEST(MavlinkDecoder, ReassemblesFramesSplitAcrossFeeds) {
   EXPECT_EQ(std::get<uint32_t>(out[1].values[indexOf(out[1], "time_boot_ms")]), 200U);
 }
 
+TEST(MavlinkDecoder, ParsersKeepSeparateFramingState) {
+  mavlink_message_t a;
+  mavlink_message_t b;
+  mavlink_msg_attitude_pack(1, 1, &a, 100, 1, 2, 3, 4, 5, 6);
+  mavlink_msg_heartbeat_pack(2, 1, &b, MAV_TYPE_QUADROTOR, MAV_AUTOPILOT_PX4, 0, 0, MAV_STATE_ACTIVE);
+  const auto bytes_a = toBytes(a);
+  const auto bytes_b = toBytes(b);
+
+  mav::StreamParser parser_a;
+  mav::StreamParser parser_b;
+  std::vector<mav::Message> out_a;
+  std::vector<mav::Message> out_b;
+  const size_t half = bytes_a.size() / 2;
+  parser_a.feed(bytes_a.data(), half, out_a);
+  parser_b.feed(bytes_b.data(), bytes_b.size(), out_b);
+  parser_b.reset();
+  parser_a.feed(bytes_a.data() + half, bytes_a.size() - half, out_a);
+
+  ASSERT_EQ(out_a.size(), 1U);
+  EXPECT_EQ(out_a[0].topic, "mav/1.1/ATTITUDE");
+  ASSERT_EQ(out_b.size(), 1U);
+  EXPECT_EQ(out_b[0].topic, "mav/2.1/HEARTBEAT");
+}
+
+TEST(MavlinkDecoder, RecoversAfterACorruptedFrame) {
+  mavlink_message_t a;
+  mavlink_msg_attitude_pack(1, 1, &a, 100, 1, 2, 3, 4, 5, 6);
+  auto bad = toBytes(a);
+  bad.back() ^= 0xFF;  // breaks the CRC
+  const auto good = toBytes(a);
+
+  mav::StreamParser parser;
+  std::vector<mav::Message> out;
+  parser.feed(bad.data(), bad.size(), out);
+  EXPECT_TRUE(out.empty());
+  parser.feed(good.data(), good.size(), out);
+  ASSERT_EQ(out.size(), 1U);
+  EXPECT_EQ(out[0].topic, "mav/1.1/ATTITUDE");
+}
+
 TEST(MavlinkDecoder, GarbageBytesProduceNoMessages) {
   mav::StreamParser parser;
   parser.reset();

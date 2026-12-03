@@ -3,6 +3,7 @@
 #include "pj_drone_core/io/serial_ports.hpp"
 
 #include <algorithm>
+#include <utility>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -64,6 +65,15 @@ std::vector<SerialPortInfo> availableSerialPorts() {
   std::sort(
       ports.begin(), ports.end(), [](const SerialPortInfo& a, const SerialPortInfo& b) { return a.name < b.name; });
   return ports;
+}
+
+std::optional<SerialPortInfo> findSerialPort(std::string_view name) {
+  for (auto& port : availableSerialPorts()) {
+    if (port.name == name) {
+      return std::move(port);
+    }
+  }
+  return std::nullopt;
 }
 
 }  // namespace pj_drone::io
