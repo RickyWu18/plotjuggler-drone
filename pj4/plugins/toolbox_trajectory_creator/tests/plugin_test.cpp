@@ -44,13 +44,14 @@ Fixture makeFixture() {
 }
 
 constexpr const char* kConfig = R"({
-  "position_kind": 1, "axes": 1, "length_unit": 3,
+  "position_kind": 1, "axes": 1, "length_unit": 3, "length_scale": "0.5",
+  "geo_unit": 3, "geo_scale": "1e-7",
   "pos_fields": [{"dataset": "flight", "path": "gps/lat"}, {"dataset": "flight", "path": "gps/lon"},
                  {"dataset": "flight", "path": "gps/alt"}],
   "attitude_kind": 2,
   "att_fields": [{"dataset": "flight", "path": "att/roll"}, {"dataset": "flight", "path": "att/pitch"},
                  {"dataset": "flight", "path": "att/yaw"}, {"dataset": "", "path": ""}],
-  "angle_unit": 1,
+  "angle_unit": 1, "angle_scale": "1",
   "origin_mode": 2, "origin": ["25.0", "121.5", "10"], "range": [1000, 10000], "time_style": 1,
   "vehicle_axes": 1, "world_frame": "map", "world_select": "", "name": "flight1"
 })";
@@ -90,9 +91,22 @@ TEST(TrajectoryPlugin, DialogShowsSettingsAndDisablesCreateWithoutData) {
   EXPECT_EQ(data.at("range_slider").at("range_lower"), 1000);
   EXPECT_FALSE(data.at("range_slider").at("enabled").get<bool>());
   EXPECT_TRUE(data.at("positionGroup").at("drop_target").get<bool>());
-  EXPECT_EQ(data.at("pos1_label").at("text"), "Latitude (deg)");
+  EXPECT_EQ(data.at("pos1_label").at("text"), "Latitude");
   EXPECT_FALSE(data.at("axes_radio0").at("visible").get<bool>());
   EXPECT_TRUE(data.at("angle_unit_radio1").at("checked").get<bool>());
+  // A preset shows its factor and locks the box; Custom shows the user's number and unlocks it.
+  EXPECT_TRUE(data.at("geo_unit_radio3").at("checked").get<bool>());
+  EXPECT_TRUE(data.at("geo_scale_edit").at("visible").get<bool>());
+  EXPECT_TRUE(data.at("geo_scale_edit").at("enabled").get<bool>());
+  EXPECT_FALSE(data.at("geo_scale_edit").at("read_only").get<bool>());
+  EXPECT_EQ(data.at("geo_scale_edit").at("text"), "1e-7");
+  EXPECT_EQ(data.at("length_scale_edit").at("text"), "0.3048");
+  EXPECT_FALSE(data.at("length_scale_edit").at("enabled").get<bool>());
+  EXPECT_TRUE(data.at("length_scale_edit").at("read_only").get<bool>());
+  EXPECT_EQ(data.at("angle_scale_edit").at("text"), "0.01745329252");
+  EXPECT_FALSE(data.at("angle_scale_edit").at("enabled").get<bool>());
+  EXPECT_TRUE(data.at("angle_scale_edit").at("read_only").get<bool>());
+  EXPECT_EQ(data.at("length_unit_label").at("text"), "Altitude unit");
   EXPECT_EQ(data.at("att1_label").at("text"), "Roll");
   EXPECT_TRUE(data.at("origin1_edit").at("visible").get<bool>());
   EXPECT_EQ(data.at("pos1_edit").at("text"), "flight:gps/lat");

@@ -18,4 +18,9 @@
   degrees (default) or radians.
 - Anchor of a new world: none, auto (first position sample at or after the start time, whatever the attitude
   series) or custom; optional time range; output vehicle axes FRD or FLU.
-- Streaming datasets (`[stream] ` prefix): the trajectory follows new data; the time range is disabled.
+- Streaming datasets (`[stream] ` prefix): the trajectory follows new data; the time range is disabled. The panel's
+  one-second poll extends the trajectory, because the host does not call `onDataChanged()`.
+- Units: every unit selector ends with Custom, and the box beside it shows the factor (metres, radians or degrees per
+  unit; editable under Custom). WGS84 gets a latitude / longitude unit (deg, degE7, rad) and uses the length unit for
+  the altitude (for example mm for MAVLink `GLOBAL_POSITION_INT/alt`). The anchor of a WGS84 world stays in degrees
+  and metres.

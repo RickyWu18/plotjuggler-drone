@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <limits>
+#include <numbers>
 #include <vector>
 
 #include "trajectory_builder.hpp"
@@ -136,6 +138,83 @@ TEST(Trajectory, Wgs84NorthAndUp) {
   EXPECT_NEAR(r.samples[1].position.x, 0.0, 1e-6);
   EXPECT_NEAR(r.samples[1].position.y, 110.8, 0.5);  // 0.001 deg of latitude at 25 deg
   EXPECT_NEAR(r.samples[1].position.z, 20.0, 0.01);
+}
+
+TEST(Trajectory, Wgs84DegE7WithAltitudeInMillimetres) {
+  Config c;
+  c.position_kind = PositionKind::kWgs84;
+  c.geo_unit = GeoUnit::kDegE7;
+  c.length_unit = LengthUnit::kMillimetre;
+  const Result r = buildTrajectory(c, positions({250000000, 250010000}, {1215000000, 1215000000}, {10000, 30000}));
+  ASSERT_TRUE(r.error.empty()) << r.error;
+  expectNear(r.anchor, {25.0, 121.5, 10.0}, 1e-9);  // the anchor is in degrees and metres, whatever the input units
+  expectNear(r.samples[0].position, {0, 0, 0});
+  EXPECT_NEAR(r.samples[1].position.y, 110.8, 0.5);  // 0.001 deg of latitude at 25 deg
+  EXPECT_NEAR(r.samples[1].position.z, 20.0, 0.01);
+}
+
+TEST(Trajectory, Wgs84RadiansAndCustomFactorMatchDegrees) {
+  Config deg;
+  deg.position_kind = PositionKind::kWgs84;
+  const Result expected = buildTrajectory(deg, positions({25.0, 25.001}, {121.5, 121.5}, {10, 30}));
+  ASSERT_TRUE(expected.error.empty()) << expected.error;
+
+  Config rad = deg;
+  rad.geo_unit = GeoUnit::kRadian;
+  Config custom = deg;
+  custom.geo_unit = GeoUnit::kCustom;
+  custom.geo_scale = 1e-7;
+  const Result from_rad = buildTrajectory(
+      rad, positions(
+               {25.0 * std::numbers::pi / 180, 25.001 * std::numbers::pi / 180},
+               {121.5 * std::numbers::pi / 180, 121.5 * std::numbers::pi / 180}, {10, 30}));
+  const Result from_custom =
+      buildTrajectory(custom, positions({250000000, 250010000}, {1215000000, 1215000000}, {10, 30}));
+  ASSERT_TRUE(from_rad.error.empty()) << from_rad.error;
+  ASSERT_TRUE(from_custom.error.empty()) << from_custom.error;
+  expectNear(from_rad.samples[1].position, expected.samples[1].position, 1e-6);
+  expectNear(from_custom.samples[1].position, expected.samples[1].position, 1e-6);
+}
+
+TEST(Trajectory, CustomLengthFactor) {
+  Config c;
+  c.origin_mode = OriginMode::kNone;
+  c.length_unit = LengthUnit::kCustom;
+  c.length_scale = 0.5;
+  const Result r = buildTrajectory(c, positions({10, 10}, {0, 0}, {0, 0}));
+  ASSERT_TRUE(r.error.empty()) << r.error;
+  expectNear(r.samples[0].position, {0, 5, 0});
+}
+
+TEST(Trajectory, CustomAngleFactor) {
+  // 400 gradians in a turn: 100 gradians is a quarter turn, the same as heading 90 degrees.
+  Config c;
+  c.attitude_kind = AttitudeKind::kHeading;
+  c.angle_unit = AngleUnit::kCustom;
+  c.angle_scale = std::numbers::pi / 200.0;
+  Inputs in = positions({0, 0}, {0, 0}, {0, 0});
+  in.att[0] = series({100, 100});
+  const Result r = buildTrajectory(c, in);
+  ASSERT_TRUE(r.error.empty()) << r.error;
+  expectNear(rotate(r.samples[0].orientation, {1, 0, 0}), {1, 0, 0});  // forward = east
+}
+
+TEST(Trajectory, ZeroOrNonFiniteFactorIsRefused) {
+  Config c;
+  c.length_unit = LengthUnit::kCustom;
+  c.length_scale = 0.0;
+  EXPECT_FALSE(buildTrajectory(c, positions({0, 1}, {0, 0}, {0, 0})).error.empty());
+  c.length_scale = std::numeric_limits<double>::infinity();
+  EXPECT_FALSE(buildTrajectory(c, positions({0, 1}, {0, 0}, {0, 0})).error.empty());
+}
+
+TEST(Trajectory, UnusedCustomFactorIsIgnored) {
+  Config c;
+  c.geo_unit = GeoUnit::kCustom;  // Cartesian input: the latitude factor does not apply
+  c.geo_scale = 0.0;
+  c.angle_unit = AngleUnit::kCustom;  // no attitude: the angle factor does not apply
+  c.angle_scale = 0.0;
+  EXPECT_TRUE(buildTrajectory(c, positions({0, 1}, {0, 0}, {0, 0})).error.empty());
 }
 
 TEST(Trajectory, NoAttitudeFacesNorthLevel) {

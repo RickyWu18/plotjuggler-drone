@@ -12,17 +12,17 @@
    <item>
     <widget class="QGroupBox" name="positionGroup">
      <property name="title"><string>Input: position</string></property>
-     <layout class="QGridLayout" name="positionGrid">
+     <layout class="QGridLayout" name="positionGrid" columnstretch="0,1,0">
       <item row="0" column="0"><widget class="QLabel" name="position_kind_label"><property name="text"><string>Coordinates</string></property></widget></item>
-      <item row="0" column="1">
+      <item row="0" column="1" colspan="2">
        <layout class="QHBoxLayout" name="position_kind_row">
         <property name="spacing"><number>0</number></property>
         <item><widget class="QRadioButton" name="position_kind_radio0"><property name="text"><string>Cartesian</string></property><property name="toolTip"><string>Local x / y / z</string></property><attribute name="buttonGroup"><string>position_kind_group</string></attribute></widget></item>
-        <item><widget class="QRadioButton" name="position_kind_radio1"><property name="text"><string>WGS84</string></property><property name="toolTip"><string>Latitude / longitude (deg) and altitude (m)</string></property><attribute name="buttonGroup"><string>position_kind_group</string></attribute></widget></item>
+        <item><widget class="QRadioButton" name="position_kind_radio1"><property name="text"><string>WGS84</string></property><property name="toolTip"><string>Latitude / longitude and altitude, in the units chosen below</string></property><attribute name="buttonGroup"><string>position_kind_group</string></attribute></widget></item>
        </layout>
       </item>
       <item row="1" column="0"><widget class="QLabel" name="axes_label"><property name="text"><string>Axes</string></property><property name="toolTip"><string>NED: x north, y east, z down. ENU: x east, y north, z up.</string></property></widget></item>
-      <item row="1" column="1">
+      <item row="1" column="1" colspan="2">
        <layout class="QHBoxLayout" name="axes_row">
         <property name="spacing"><number>0</number></property>
         <item><widget class="QRadioButton" name="axes_radio0"><property name="text"><string>NED</string></property><attribute name="buttonGroup"><string>axes_group</string></attribute></widget></item>
@@ -30,21 +30,34 @@
        </layout>
       </item>
       <item row="2" column="0"><widget class="QLabel" name="pos1_label"><property name="text"><string>X</string></property></widget></item>
-      <item row="2" column="1"><widget class="QLineEdit" name="pos1_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
+      <item row="2" column="1" colspan="2"><widget class="QLineEdit" name="pos1_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
       <item row="3" column="0"><widget class="QLabel" name="pos2_label"><property name="text"><string>Y</string></property></widget></item>
-      <item row="3" column="1"><widget class="QLineEdit" name="pos2_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
+      <item row="3" column="1" colspan="2"><widget class="QLineEdit" name="pos2_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
       <item row="4" column="0"><widget class="QLabel" name="pos3_label"><property name="text"><string>Z</string></property></widget></item>
-      <item row="4" column="1"><widget class="QLineEdit" name="pos3_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
-      <item row="5" column="0"><widget class="QLabel" name="length_unit_label"><property name="text"><string>Unit</string></property></widget></item>
+      <item row="4" column="1" colspan="2"><widget class="QLineEdit" name="pos3_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
+      <item row="5" column="0"><widget class="QLabel" name="geo_unit_label"><property name="text"><string>Lat/lon unit</string></property><property name="toolTip"><string>Unit of latitude and longitude. The box shows degrees per unit; under Custom, enter it.</string></property></widget></item>
       <item row="5" column="1">
+       <layout class="QHBoxLayout" name="geo_unit_row">
+        <property name="spacing"><number>0</number></property>
+        <item><widget class="QRadioButton" name="geo_unit_radio0"><property name="text"><string>deg</string></property><attribute name="buttonGroup"><string>geo_unit_group</string></attribute></widget></item>
+        <item><widget class="QRadioButton" name="geo_unit_radio1"><property name="text"><string>degE7</string></property><property name="toolTip"><string>Degrees x 1e7, as in MAVLink GLOBAL_POSITION_INT</string></property><attribute name="buttonGroup"><string>geo_unit_group</string></attribute></widget></item>
+        <item><widget class="QRadioButton" name="geo_unit_radio2"><property name="text"><string>rad</string></property><attribute name="buttonGroup"><string>geo_unit_group</string></attribute></widget></item>
+        <item><widget class="QRadioButton" name="geo_unit_radio3"><property name="text"><string>Custom</string></property><attribute name="buttonGroup"><string>geo_unit_group</string></attribute></widget></item>
+       </layout>
+      </item>
+      <item row="5" column="2"><widget class="QLineEdit" name="geo_scale_edit"><property name="maximumSize"><size><width>110</width><height>16777215</height></size></property><property name="toolTip"><string>Degrees per unit</string></property></widget></item>
+      <item row="6" column="0"><widget class="QLabel" name="length_unit_label"><property name="text"><string>Unit</string></property><property name="toolTip"><string>The box shows metres per unit; under Custom, enter it.</string></property></widget></item>
+      <item row="6" column="1">
        <layout class="QHBoxLayout" name="length_unit_row">
         <property name="spacing"><number>0</number></property>
         <item><widget class="QRadioButton" name="length_unit_radio0"><property name="text"><string>mm</string></property><attribute name="buttonGroup"><string>length_unit_group</string></attribute></widget></item>
         <item><widget class="QRadioButton" name="length_unit_radio1"><property name="text"><string>cm</string></property><attribute name="buttonGroup"><string>length_unit_group</string></attribute></widget></item>
         <item><widget class="QRadioButton" name="length_unit_radio2"><property name="text"><string>m</string></property><attribute name="buttonGroup"><string>length_unit_group</string></attribute></widget></item>
         <item><widget class="QRadioButton" name="length_unit_radio3"><property name="text"><string>ft</string></property><attribute name="buttonGroup"><string>length_unit_group</string></attribute></widget></item>
+        <item><widget class="QRadioButton" name="length_unit_radio4"><property name="text"><string>Custom</string></property><attribute name="buttonGroup"><string>length_unit_group</string></attribute></widget></item>
        </layout>
       </item>
+      <item row="6" column="2"><widget class="QLineEdit" name="length_scale_edit"><property name="maximumSize"><size><width>110</width><height>16777215</height></size></property><property name="toolTip"><string>Metres per unit</string></property></widget></item>
      </layout>
     </widget>
    </item>
@@ -52,9 +65,9 @@
     <widget class="QGroupBox" name="attitudeGroup">
      <property name="title"><string>Input: attitude</string></property>
      <property name="toolTip"><string>Reference frame NED, body frame FRD.</string></property>
-     <layout class="QGridLayout" name="attitudeGrid">
+     <layout class="QGridLayout" name="attitudeGrid" columnstretch="0,1,0">
       <item row="0" column="0"><widget class="QLabel" name="attitude_kind_label"><property name="text"><string>Attitude</string></property></widget></item>
-      <item row="0" column="1">
+      <item row="0" column="1" colspan="2">
        <layout class="QHBoxLayout" name="attitude_kind_row">
         <property name="spacing"><number>0</number></property>
         <item><widget class="QRadioButton" name="attitude_kind_radio0"><property name="text"><string>None</string></property><attribute name="buttonGroup"><string>attitude_kind_group</string></attribute></widget></item>
@@ -64,21 +77,23 @@
        </layout>
       </item>
       <item row="1" column="0"><widget class="QLabel" name="att1_label"><property name="text"><string>Heading</string></property><property name="toolTip"><string>Heading is measured from north, clockwise. Roll / pitch / yaw use the 3-2-1 sequence. Quaternion components are w, x, y, z.</string></property></widget></item>
-      <item row="1" column="1"><widget class="QLineEdit" name="att1_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
+      <item row="1" column="1" colspan="2"><widget class="QLineEdit" name="att1_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
       <item row="2" column="0"><widget class="QLabel" name="att2_label"><property name="text"><string>Pitch</string></property></widget></item>
-      <item row="2" column="1"><widget class="QLineEdit" name="att2_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
+      <item row="2" column="1" colspan="2"><widget class="QLineEdit" name="att2_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
       <item row="3" column="0"><widget class="QLabel" name="att3_label"><property name="text"><string>Yaw</string></property></widget></item>
-      <item row="3" column="1"><widget class="QLineEdit" name="att3_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
+      <item row="3" column="1" colspan="2"><widget class="QLineEdit" name="att3_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
       <item row="4" column="0"><widget class="QLabel" name="att4_label"><property name="text"><string>Z</string></property></widget></item>
-      <item row="4" column="1"><widget class="QLineEdit" name="att4_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
+      <item row="4" column="1" colspan="2"><widget class="QLineEdit" name="att4_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
       <item row="5" column="0"><widget class="QLabel" name="angle_unit_label"><property name="text"><string>Unit</string></property></widget></item>
       <item row="5" column="1">
        <layout class="QHBoxLayout" name="angle_unit_row">
         <property name="spacing"><number>0</number></property>
         <item><widget class="QRadioButton" name="angle_unit_radio0"><property name="text"><string>rad</string></property><attribute name="buttonGroup"><string>angle_unit_group</string></attribute></widget></item>
         <item><widget class="QRadioButton" name="angle_unit_radio1"><property name="text"><string>deg</string></property><attribute name="buttonGroup"><string>angle_unit_group</string></attribute></widget></item>
+        <item><widget class="QRadioButton" name="angle_unit_radio2"><property name="text"><string>Custom</string></property><attribute name="buttonGroup"><string>angle_unit_group</string></attribute></widget></item>
        </layout>
       </item>
+      <item row="5" column="2"><widget class="QLineEdit" name="angle_scale_edit"><property name="maximumSize"><size><width>110</width><height>16777215</height></size></property><property name="toolTip"><string>Radians per unit</string></property></widget></item>
      </layout>
     </widget>
    </item>
@@ -181,6 +196,7 @@
  <buttongroups>
   <buttongroup name="position_kind_group"/>
   <buttongroup name="axes_group"/>
+  <buttongroup name="geo_unit_group"/>
   <buttongroup name="length_unit_group"/>
   <buttongroup name="attitude_kind_group"/>
   <buttongroup name="angle_unit_group"/>

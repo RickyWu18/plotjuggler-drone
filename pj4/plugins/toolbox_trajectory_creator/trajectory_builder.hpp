@@ -23,25 +23,40 @@ struct Series {
 
 enum class PositionKind { kCartesian, kWgs84 };
 enum class WorldAxes { kNed, kEnu };
-enum class LengthUnit { kMillimetre, kCentimetre, kMetre, kFoot };
+/// Each unit enum ends with kCustom: the factor then comes from the matching `*_scale` of Config.
+enum class LengthUnit { kMillimetre, kCentimetre, kMetre, kFoot, kCustom };
 enum class AttitudeKind { kNone, kHeading, kRpy, kQuaternion };
-enum class AngleUnit { kRadian, kDegree };
+enum class AngleUnit { kRadian, kDegree, kCustom };
+/// Unit of WGS84 latitude and longitude.
+enum class GeoUnit { kDegree, kDegE7, kRadian, kCustom };
 enum class QuatOrder { kWxyz, kXyzw };
 enum class OriginMode { kNone, kAuto, kCustom };
 enum class VehicleFrame { kFrd, kFlu };
 /// Which source's timestamps the output samples use.
 enum class Timeline { kPosition, kAttitude };
 
+/// What one input unit is worth: metres, radians or degrees. kCustom has no preset and returns 1.
+double presetScale(LengthUnit unit);
+double presetScale(AngleUnit unit);
+double presetScale(GeoUnit unit);
+
 struct Config {
   PositionKind position_kind = PositionKind::kCartesian;
-  WorldAxes axes = WorldAxes::kNed;             // Cartesian only
-  LengthUnit length_unit = LengthUnit::kMetre;  // Cartesian only
+  WorldAxes axes = WorldAxes::kNed;  // Cartesian only
+  /// Cartesian x/y/z, and the altitude of WGS84 input.
+  LengthUnit length_unit = LengthUnit::kMetre;
+  GeoUnit geo_unit = GeoUnit::kDegree;  // WGS84 latitude and longitude only
   AttitudeKind attitude_kind = AttitudeKind::kNone;
   AngleUnit angle_unit = AngleUnit::kRadian;
+  /// Used only under kCustom: metres, radians and degrees per input unit. Must be finite and not zero.
+  double length_scale = 1.0;
+  double angle_scale = 1.0;
+  double geo_scale = 1.0;
   QuatOrder quat_order = QuatOrder::kWxyz;
   /// How a new world's anchor is chosen; ignored when `anchor` is set.
   OriginMode origin_mode = OriginMode::kAuto;
-  /// Input layer: x/y/z in `axes` and `length_unit`, or latitude/longitude (deg) and altitude (m).
+  /// Cartesian: x/y/z in `axes` and `length_unit`. WGS84: latitude and longitude in degrees and altitude in metres,
+  /// whatever the input units.
   Vec3 custom_origin;
   /// The anchor of an existing world, in the form of Result::anchor.
   std::optional<Vec3> anchor;

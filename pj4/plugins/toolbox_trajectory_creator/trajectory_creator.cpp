@@ -63,10 +63,15 @@ struct Settings {
   int position_kind = 0;
   int axes = 0;
   int length_unit = 2;  // metres
+  int geo_unit = 0;     // degrees
   std::array<FieldRef, kPositionFields> pos_fields;
   int attitude_kind = 0;
   std::array<FieldRef, kAttitudeFields> att_fields;
-  int angle_unit = 1;   // degrees
+  int angle_unit = 1;  // degrees
+  /// The factor a user typed under each Custom unit: metres, radians and degrees per unit.
+  std::string length_scale = "1";
+  std::string angle_scale = "1";
+  std::string geo_scale = "1";
   int origin_mode = 1;  // Auto
   std::array<std::string, 3> origin;
   int range_lower = 0;  // time range handles, in 0..kSliderSteps of the common span of the input series
@@ -87,9 +92,10 @@ struct RadioSpec {
 
 const std::vector<RadioSpec> kRadios{
     {"position_kind", 2, &Settings::position_kind}, {"axes", 2, &Settings::axes},
-    {"length_unit", 4, &Settings::length_unit},     {"attitude_kind", 4, &Settings::attitude_kind},
-    {"angle_unit", 2, &Settings::angle_unit},       {"vehicle_axes", 2, &Settings::vehicle_axes},
-    {"origin_mode", 3, &Settings::origin_mode},     {"time_style", 2, &Settings::time_style},
+    {"length_unit", 5, &Settings::length_unit},     {"geo_unit", 4, &Settings::geo_unit},
+    {"attitude_kind", 4, &Settings::attitude_kind}, {"angle_unit", 3, &Settings::angle_unit},
+    {"vehicle_axes", 2, &Settings::vehicle_axes},   {"origin_mode", 3, &Settings::origin_mode},
+    {"time_style", 2, &Settings::time_style},
 };
 
 std::string radioName(const RadioSpec& spec, int index) {
@@ -105,6 +111,19 @@ void setRadioVisible(PJ::WidgetData& wd, const char* name, bool visible) {
     }
   }
   wd.setVisible(std::string(name) + "_label", visible);
+}
+
+/// The factor box `<quantity>_scale_edit` next to a unit selector: a preset's factor, locked, or under Custom the
+/// number the user typed.
+void setScaleEdit(
+    PJ::WidgetData& wd, const char* quantity, bool visible, bool custom, double preset, const char* typed) {
+  const std::string edit = std::string(quantity) + "_scale_edit";
+  char buf[32];
+  std::snprintf(buf, sizeof(buf), "%.10g", preset);
+  wd.setVisible(edit, visible)
+      .setEnabled(edit, custom)
+      .setReadOnly(edit, !custom)
+      .setText(edit, custom ? std::string(typed) : std::string(buf));
 }
 
 std::string formatFixed(double value, int decimals) {
@@ -168,6 +187,9 @@ struct TextSpec {
 const std::vector<TextSpec> kTexts{
     {"world_frame_edit", "world_frame", &Settings::world_frame},
     {"name_edit", "name", &Settings::name},
+    {"length_scale_edit", "length_scale", &Settings::length_scale},
+    {"geo_scale_edit", "geo_scale", &Settings::geo_scale},
+    {"angle_scale_edit", "angle_scale", &Settings::angle_scale},
 };
 
 /// Persisted names: the `tf` topic metadata of every trajectory carries these, so a later trajectory finds the
@@ -417,8 +439,17 @@ class TrajectoryDialog : public PJ::DialogPluginTyped {
 
     wd.setDropTarget("positionGroup").setDropTarget("attitudeGroup");
     setRadioVisible(wd, "axes", !wgs84);
-    setRadioVisible(wd, "length_unit", !wgs84);
-    const auto pos_labels = wgs84 ? std::array<const char*, 3>{"Latitude (deg)", "Longitude (deg)", "Altitude (m)"}
+    // The length unit is the Cartesian unit, or the altitude unit of WGS84 input.
+    setRadioVisible(wd, "length_unit", true);
+    setRadioVisible(wd, "geo_unit", wgs84);
+    wd.setText("length_unit_label", wgs84 ? "Altitude unit" : "Unit");
+    setScaleEdit(
+        wd, "length", true, settings_.length_unit == static_cast<int>(traj::LengthUnit::kCustom),
+        traj::presetScale(static_cast<traj::LengthUnit>(settings_.length_unit)), settings_.length_scale.c_str());
+    setScaleEdit(
+        wd, "geo", wgs84, settings_.geo_unit == static_cast<int>(traj::GeoUnit::kCustom),
+        traj::presetScale(static_cast<traj::GeoUnit>(settings_.geo_unit)), settings_.geo_scale.c_str());
+    const auto pos_labels = wgs84 ? std::array<const char*, 3>{"Latitude", "Longitude", "Altitude"}
                                   : std::array<const char*, 3>{"X", "Y", "Z"};
     for (size_t i = 0; i < kPositionFields; ++i) {
       const std::string base = "pos" + std::to_string(i + 1);
@@ -438,6 +469,9 @@ class TrajectoryDialog : public PJ::DialogPluginTyped {
     }
     const bool angles = att_kind == traj::AttitudeKind::kHeading || att_kind == traj::AttitudeKind::kRpy;
     setRadioVisible(wd, "angle_unit", angles);
+    setScaleEdit(
+        wd, "angle", angles, settings_.angle_unit == static_cast<int>(traj::AngleUnit::kCustom),
+        traj::presetScale(static_cast<traj::AngleUnit>(settings_.angle_unit)), settings_.angle_scale.c_str());
 
     const std::vector<std::string> worlds = worldNames();
     std::vector<std::string> world_items{"New"};
@@ -831,7 +865,12 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
   PJ_borrowed_dialog_t getDialog() override {
     if (!callbacks_wired_) {
       dialog_.setOnCreate([this]() { create(); });
-      dialog_.setOnPoll([this]() { return refreshCatalog(); });
+      // onDataChanged() is advisory and the host never calls it, so the panel's poll also drives the live trajectories.
+      dialog_.setOnPoll([this]() {
+        const bool changed = refreshCatalog();
+        extendLiveTrajectories();
+        return changed;
+      });
       dialog_.setOnInputsChanged([this]() { updateSpan(); });
       callbacks_wired_ = true;
     }
@@ -965,10 +1004,34 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
     c.position_kind = static_cast<traj::PositionKind>(s.position_kind);
     c.axes = static_cast<traj::WorldAxes>(s.axes);
     c.length_unit = static_cast<traj::LengthUnit>(s.length_unit);
+    c.geo_unit = static_cast<traj::GeoUnit>(s.geo_unit);
     c.attitude_kind = static_cast<traj::AttitudeKind>(s.attitude_kind);
     c.angle_unit = static_cast<traj::AngleUnit>(s.angle_unit);
     c.origin_mode = static_cast<traj::OriginMode>(s.origin_mode);
     c.vehicle_frame = static_cast<traj::VehicleFrame>(s.vehicle_axes);
+    const struct {
+      bool custom;
+      const std::string& text;
+      double& scale;
+      const char* what;
+    } custom_scales[] = {
+        {c.length_unit == traj::LengthUnit::kCustom, s.length_scale, c.length_scale, "length"},
+        {c.geo_unit == traj::GeoUnit::kCustom && c.position_kind == traj::PositionKind::kWgs84, s.geo_scale,
+         c.geo_scale, "latitude / longitude"},
+        {c.angle_unit == traj::AngleUnit::kCustom &&
+             (c.attitude_kind == traj::AttitudeKind::kHeading || c.attitude_kind == traj::AttitudeKind::kRpy),
+         s.angle_scale, c.angle_scale, "angle"},
+    };
+    for (const auto& entry : custom_scales) {
+      if (!entry.custom) {
+        continue;
+      }
+      const auto v = parseDouble(entry.text);
+      if (!v || *v == 0.0) {
+        return PJ::unexpected(std::string("the ") + entry.what + " unit factor must be a number other than zero");
+      }
+      entry.scale = *v;
+    }
     if (c.origin_mode == traj::OriginMode::kCustom) {
       std::array<double, 3> o{};
       for (size_t i = 0; i < 3; ++i) {

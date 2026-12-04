@@ -4,7 +4,12 @@ Toolbox that turns scalar position and attitude series into a trajectory for the
 
 ## Features
 
-- **Any position source:** Cartesian x / y / z (NED or ENU; mm, cm, m or ft) or WGS84 latitude / longitude / altitude.
+- **Any position source:** Cartesian x / y / z (NED or ENU; mm, cm, m, ft or a custom factor) or WGS84 latitude /
+  longitude / altitude.
+- **Units with a custom factor:** each unit selector (length, latitude / longitude, angle) ends with **Custom**. The
+  box beside the selector shows the factor of the chosen unit (metres, degrees or radians per unit) and becomes
+  editable under Custom. MAVLink `GLOBAL_POSITION_INT` needs degE7 for latitude / longitude and mm for altitude; its
+  `ATTITUDE` angles are radians.
 - **Optional attitude:** none, heading only, roll / pitch / yaw (3-2-1) or a quaternion (`w,x,y,z`), in
   radians or degrees (degrees by default).
 - **Drag and drop:** drag a series from the curve list onto a field, or several series at once to fill the fields in

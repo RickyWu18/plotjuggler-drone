@@ -56,30 +56,38 @@ std::optional<double> linearAt(const Series& s, int64_t t) {
   return s.v[lo] + f * (s.v[hi] - s.v[lo]);
 }
 
-double metresPerUnit(LengthUnit unit) {
-  switch (unit) {
-    case LengthUnit::kMillimetre:
-      return 1e-3;
-    case LengthUnit::kCentimetre:
-      return 1e-2;
-    case LengthUnit::kMetre:
-      return 1.0;
-    case LengthUnit::kFoot:
-      return 0.3048;
-  }
-  return 1.0;
+double metresPerUnit(const Config& c) {
+  return c.length_unit == LengthUnit::kCustom ? c.length_scale : presetScale(c.length_unit);
+}
+
+double radiansPerUnit(const Config& c) {
+  return c.angle_unit == AngleUnit::kCustom ? c.angle_scale : presetScale(c.angle_unit);
+}
+
+double degreesPerUnit(const Config& c) {
+  return c.geo_unit == GeoUnit::kCustom ? c.geo_scale : presetScale(c.geo_unit);
+}
+
+bool validScale(double k) {
+  return std::isfinite(k) && k != 0.0;
 }
 
 bool consistent(const Series& s) {
   return !s.t.empty() && s.t.size() == s.v.size() && std::is_sorted(s.t.begin(), s.t.end());
 }
 
-/// Input layer -> internal layer for one position (before the origin shift).
+/// A WGS84 input row in the form the rest of the builder uses: degrees, degrees, metres.
+Vec3 wgs84Canonical(const Config& config, const Vec3& in) {
+  const double deg = degreesPerUnit(config);
+  return {in.x * deg, in.y * deg, in.z * metresPerUnit(config)};
+}
+
+/// Input layer -> internal layer for one position (before the origin shift). A WGS84 `in` is already canonical.
 Vec3 positionToNed(const Config& config, const Vec3& in, const Geodetic& wgs84_origin) {
   if (config.position_kind == PositionKind::kWgs84) {
     return geodeticToNed({in.x, in.y, in.z}, wgs84_origin);
   }
-  const Vec3 metres = metresPerUnit(config.length_unit) * in;
+  const Vec3 metres = metresPerUnit(config) * in;
   return config.axes == WorldAxes::kEnu ? swapNedEnu(metres) : metres;
 }
 
@@ -113,7 +121,7 @@ std::optional<std::array<double, 4>> attitudeRow(const Inputs& in, size_t count,
 }
 
 std::vector<Timed<double>> headingTimeline(const Config& config, const Inputs& in) {
-  const double k = config.angle_unit == AngleUnit::kDegree ? kDegToRad : 1.0;
+  const double k = radiansPerUnit(config);
   std::vector<Timed<double>> out;
   const Series& s = in.att[0];
   for (size_t i = 0; i < s.t.size(); ++i) {
@@ -133,7 +141,7 @@ std::vector<Timed<double>> headingTimeline(const Config& config, const Inputs& i
 /// R_NED<-FRD at the timestamps of the first attitude series.
 std::vector<Timed<Quat>> quatTimeline(const Config& config, const Inputs& in, size_t& skipped) {
   const size_t count = attitudeSeriesCount(config.attitude_kind);
-  const double k = config.angle_unit == AngleUnit::kDegree ? kDegToRad : 1.0;
+  const double k = radiansPerUnit(config);
   std::vector<Timed<Quat>> out;
   const Series& s = in.att[0];
   for (size_t i = 0; i < s.t.size(); ++i) {
@@ -176,6 +184,39 @@ std::vector<int64_t> stampsInRange(const std::vector<Timed<T>>& s, int64_t lo, i
 
 }  // namespace
 
+double presetScale(LengthUnit unit) {
+  switch (unit) {
+    case LengthUnit::kMillimetre:
+      return 1e-3;
+    case LengthUnit::kCentimetre:
+      return 1e-2;
+    case LengthUnit::kMetre:
+      return 1.0;
+    case LengthUnit::kFoot:
+      return 0.3048;
+    case LengthUnit::kCustom:
+      break;
+  }
+  return 1.0;
+}
+
+double presetScale(AngleUnit unit) {
+  return unit == AngleUnit::kDegree ? kDegToRad : 1.0;
+}
+
+double presetScale(GeoUnit unit) {
+  switch (unit) {
+    case GeoUnit::kDegE7:
+      return 1e-7;
+    case GeoUnit::kRadian:
+      return 1.0 / kDegToRad;
+    case GeoUnit::kDegree:
+    case GeoUnit::kCustom:
+      break;
+  }
+  return 1.0;
+}
+
 size_t attitudeSeriesCount(AttitudeKind kind) {
   switch (kind) {
     case AttitudeKind::kNone:
@@ -207,6 +248,12 @@ Result buildTrajectory(const Config& config, const Inputs& in) {
       return result;
     }
   }
+  const bool uses_angles = config.attitude_kind == AttitudeKind::kHeading || config.attitude_kind == AttitudeKind::kRpy;
+  if (!validScale(metresPerUnit(config)) || (wgs84 && !validScale(degreesPerUnit(config))) ||
+      (uses_angles && !validScale(radiansPerUnit(config)))) {
+    result.error = "a unit factor must be a finite number other than zero";
+    return result;
+  }
   if (wgs84 && !config.anchor && config.origin_mode == OriginMode::kNone) {
     result.error = "WGS84 positions need an origin (Auto or custom)";
     return result;
@@ -234,7 +281,12 @@ Result buildTrajectory(const Config& config, const Inputs& in) {
     return result;
   }
 
-  const std::vector<Timed<Vec3>> raw = rawPositions(in);
+  std::vector<Timed<Vec3>> raw = rawPositions(in);
+  if (wgs84) {
+    for (auto& e : raw) {
+      e.value = wgs84Canonical(config, e.value);
+    }
+  }
   const auto first_in_range =
       std::find_if(raw.begin(), raw.end(), [&](const Timed<Vec3>& e) { return e.ts_ns >= lo && e.ts_ns <= hi; });
   if (first_in_range == raw.end()) {
