@@ -50,9 +50,9 @@ constexpr const char* kConfig = R"({
   "attitude_kind": 2,
   "att_fields": [{"dataset": "flight", "path": "att/roll"}, {"dataset": "flight", "path": "att/pitch"},
                  {"dataset": "flight", "path": "att/yaw"}, {"dataset": "", "path": ""}],
-  "angle_unit": 1, "quat_order": 1,
-  "origin_mode": 2, "origin": ["25.0", "121.5", "10"], "start": "1.5", "end": "",
-  "vehicle_axes": 1, "world_frame": "map", "name": "flight1"
+  "angle_unit": 1,
+  "origin_mode": 2, "origin": ["25.0", "121.5", "10"], "range": [1000, 10000], "time_style": 1,
+  "vehicle_axes": 1, "world_frame": "map", "world_select": "", "name": "flight1"
 })";
 
 TEST(TrajectoryPlugin, ConfigRoundTripsBeforeAnyDataIsLoaded) {
@@ -77,19 +77,29 @@ TEST(TrajectoryPlugin, DialogShowsSettingsAndDisablesCreateWithoutData) {
   ASSERT_TRUE(fixture.handle.loadConfig(kConfig));
   auto dialog = PJ::DialogHandle::fromBorrowed(fixture.handle.getDialog());
   const auto data = nlohmann::json::parse(dialog.widget_data());
-  EXPECT_EQ(data.at("position_kind_combo").at("current_index"), 1);
+  EXPECT_TRUE(data.at("position_kind_radio1").at("checked").get<bool>());
+  EXPECT_FALSE(data.at("position_kind_radio0").at("checked").get<bool>());
   EXPECT_EQ(data.at("world_frame_edit").at("text"), "map");
-  EXPECT_EQ(data.at("anchor_label").at("text"), "New world: its anchor comes from this trajectory.");
-  EXPECT_TRUE(data.at("origin_mode_combo").at("visible").get<bool>());
+  EXPECT_EQ(data.at("world_combo").at("items"), nlohmann::json::array({"New"}));
+  EXPECT_EQ(data.at("world_combo").at("current_index"), 0);
+  EXPECT_TRUE(data.at("world_frame_edit").at("visible").get<bool>());
+  EXPECT_FALSE(data.at("anchor_label").at("visible").get<bool>());
+  EXPECT_TRUE(data.at("origin_mode_radio2").at("visible").get<bool>());
+  EXPECT_TRUE(data.at("origin_mode_radio2").at("checked").get<bool>());
+  EXPECT_EQ(data.at("origin1_label").at("text"), "Anchor latitude (deg)");
+  EXPECT_EQ(data.at("range_slider").at("range_lower"), 1000);
+  EXPECT_FALSE(data.at("range_slider").at("enabled").get<bool>());
+  EXPECT_TRUE(data.at("positionGroup").at("drop_target").get<bool>());
   EXPECT_EQ(data.at("pos1_label").at("text"), "Latitude (deg)");
-  EXPECT_FALSE(data.at("axes_combo").at("visible").get<bool>());
+  EXPECT_FALSE(data.at("axes_radio0").at("visible").get<bool>());
+  EXPECT_TRUE(data.at("angle_unit_radio1").at("checked").get<bool>());
+  EXPECT_EQ(data.at("att1_label").at("text"), "Roll");
   EXPECT_TRUE(data.at("origin1_edit").at("visible").get<bool>());
   EXPECT_EQ(data.at("pos1_edit").at("text"), "flight:gps/lat");
   EXPECT_TRUE(data.at("pos1_edit").at("drop_target").get<bool>());
   EXPECT_TRUE(data.at("att3_edit").at("visible").get<bool>());
   EXPECT_TRUE(data.at("att4_edit").at("drop_target").get<bool>());
   EXPECT_FALSE(data.at("att4_edit").at("visible").get<bool>());
-  EXPECT_EQ(data.at("topics_label").at("text"), "Topics: _trajectory/flight1/tf, _trajectory/flight1/pose");
 }
 
 TEST(TrajectoryPlugin, DropOutsideTheCatalogLeavesTheFieldEmpty) {
@@ -102,13 +112,23 @@ TEST(TrajectoryPlugin, DropOutsideTheCatalogLeavesTheFieldEmpty) {
   EXPECT_EQ(data.at("status_label").at("text"), "Error: cannot tell which dataset 'gps/lat' belongs to");
 }
 
-TEST(TrajectoryPlugin, DropOfSeveralSeriesIsRefused) {
+TEST(TrajectoryPlugin, DropOfMoreSeriesThanFieldsIsRefused) {
   auto fixture = makeFixture();
   fixture.bind();
   auto dialog = PJ::DialogHandle::fromBorrowed(fixture.handle.getDialog());
-  ASSERT_TRUE(dialog.sendEvent("pos1_edit", PJ::WidgetEventBuilder::itemsDropped({"a/x", "a/y"}, {1, 1})));
+  ASSERT_TRUE(
+      dialog.sendEvent("pos1_edit", PJ::WidgetEventBuilder::itemsDropped({"a/x", "a/y", "a/z", "a/w"}, {1, 1, 1, 1})));
   const auto data = nlohmann::json::parse(dialog.widget_data());
-  EXPECT_EQ(data.at("status_label").at("text"), "Error: drop one series per field");
+  EXPECT_EQ(data.at("status_label").at("text"), "Error: drop at most 3 series here");
+}
+
+TEST(TrajectoryPlugin, DropOnAGroupNeedsAnAttitudeType) {
+  auto fixture = makeFixture();
+  fixture.bind();
+  auto dialog = PJ::DialogHandle::fromBorrowed(fixture.handle.getDialog());
+  ASSERT_TRUE(dialog.sendEvent("attitudeGroup", PJ::WidgetEventBuilder::itemsDropped({"a/x"}, {1})));
+  const auto data = nlohmann::json::parse(dialog.widget_data());
+  EXPECT_EQ(data.at("status_label").at("text"), "Error: choose an attitude type first");
 }
 
 }  // namespace

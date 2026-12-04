@@ -33,7 +33,7 @@ namespace traj = pj_drone::trajectory;
 
 constexpr size_t kPositionFields = 3;
 constexpr size_t kAttitudeFields = 4;
-constexpr int64_t kNsPerSec = 1'000'000'000;
+constexpr int kSliderSteps = 10000;
 
 /// The host names every streaming dataset "[stream] <label>"; the catalog has no stream flag.
 constexpr std::string_view kStreamPrefix = "[stream] ";
@@ -66,43 +66,98 @@ struct Settings {
   std::array<FieldRef, kPositionFields> pos_fields;
   int attitude_kind = 0;
   std::array<FieldRef, kAttitudeFields> att_fields;
-  int angle_unit = 0;
-  int quat_order = 0;
+  int angle_unit = 1;   // degrees
   int origin_mode = 1;  // Auto
   std::array<std::string, 3> origin;
-  std::string start;
-  std::string end;
+  int range_lower = 0;  // time range handles, in 0..kSliderSteps of the common span of the input series
+  int range_upper = kSliderSteps;
+  int time_style = 0;  // 0 seconds, 1 clock
   int vehicle_axes = 0;
-  std::string world_frame = "world";
-  std::string name;  // also the vehicle frame
+  std::string world_frame = "world";  // name of a new world
+  std::string world_select;           // an existing world of the dataset; empty = a new world
+  std::string name;                   // also the vehicle frame
 };
 
-struct ComboSpec {
-  const char* widget;
-  const char* json_key;
-  std::vector<std::string> items;
+/// An exclusive choice drawn as a segmented selector: one radio button per option, named `<name>_radio<i>`.
+struct RadioSpec {
+  const char* name;
+  int count;
   int Settings::* field;
 };
 
-const std::vector<ComboSpec> kCombos{
-    {"position_kind_combo",
-     "position_kind",
-     {"Cartesian", "WGS84 (latitude / longitude / altitude)"},
-     &Settings::position_kind},
-    {"axes_combo", "axes", {"NED (x north, y east, z down)", "ENU (x east, y north, z up)"}, &Settings::axes},
-    {"length_unit_combo", "length_unit", {"mm", "cm", "m", "ft"}, &Settings::length_unit},
-    {"attitude_kind_combo",
-     "attitude_kind",
-     {"None", "Heading", "Roll / pitch / yaw (3-2-1)", "Quaternion"},
-     &Settings::attitude_kind},
-    {"angle_unit_combo", "angle_unit", {"rad", "deg"}, &Settings::angle_unit},
-    {"quat_order_combo", "quat_order", {"w, x, y, z", "x, y, z, w"}, &Settings::quat_order},
-    {"origin_mode_combo", "origin_mode", {"None", "Auto (first sample)", "Custom"}, &Settings::origin_mode},
-    {"vehicle_axes_combo",
-     "vehicle_axes",
-     {"FRD (forward, right, down)", "FLU (forward, left, up)"},
-     &Settings::vehicle_axes},
+const std::vector<RadioSpec> kRadios{
+    {"position_kind", 2, &Settings::position_kind}, {"axes", 2, &Settings::axes},
+    {"length_unit", 4, &Settings::length_unit},     {"attitude_kind", 4, &Settings::attitude_kind},
+    {"angle_unit", 2, &Settings::angle_unit},       {"vehicle_axes", 2, &Settings::vehicle_axes},
+    {"origin_mode", 3, &Settings::origin_mode},     {"time_style", 2, &Settings::time_style},
 };
+
+std::string radioName(const RadioSpec& spec, int index) {
+  return std::string(spec.name) + "_radio" + std::to_string(index);
+}
+
+void setRadioVisible(PJ::WidgetData& wd, const char* name, bool visible) {
+  for (const auto& spec : kRadios) {
+    if (std::string_view(spec.name) == name) {
+      for (int i = 0; i < spec.count; ++i) {
+        wd.setVisible(radioName(spec, i), visible);
+      }
+    }
+  }
+  wd.setVisible(std::string(name) + "_label", visible);
+}
+
+std::string formatFixed(double value, int decimals) {
+  char buf[64];
+  std::snprintf(buf, sizeof(buf), "%.*f", decimals, value);
+  return buf;
+}
+
+using Span = std::pair<int64_t, int64_t>;
+
+/// The absolute time at slider position `step` of `span`.
+int64_t stepToNs(const Span& span, int step) {
+  return span.first + static_cast<int64_t>(std::llround(
+                          static_cast<double>(span.second - span.first) * step / static_cast<double>(kSliderSteps)));
+}
+
+/// A length of time, as plain seconds or as `H:mm:ss.mmm`.
+std::string formatDuration(double seconds, bool clock) {
+  seconds = std::max(seconds, 0.0);
+  if (!clock) {
+    return formatFixed(seconds, 3) + " s";
+  }
+  const auto millis = static_cast<int64_t>(std::llround(seconds * 1000.0));
+  char buf[48];
+  std::snprintf(
+      buf, sizeof(buf), "%lld:%02lld:%02lld.%03lld", static_cast<long long>(millis / 3600000),
+      static_cast<long long>(millis / 60000 % 60), static_cast<long long>(millis / 1000 % 60),
+      static_cast<long long>(millis % 1000));
+  return buf;
+}
+
+/// A time on the PlotJuggler display axis, as plain seconds or as a clock. A clock value below one year after the epoch
+/// is an elapsed time, printed as a duration, like the app's own time labels.
+std::string formatDisplayTime(double seconds, bool clock) {
+  if (!clock) {
+    return formatFixed(seconds, 3) + " s";
+  }
+  constexpr double kMinWallClockSeconds = 365.0 * 86400.0;
+  const bool duration = std::abs(seconds) < kMinWallClockSeconds;
+  const double whole = std::floor(seconds);
+  const auto millis = static_cast<int>(std::llround((seconds - whole) * 1000.0));
+  auto total = static_cast<int64_t>(whole) + millis / 1000;
+  const int ms = millis % 1000;
+  if (!duration) {
+    total = ((total % 86400) + 86400) % 86400;  // UTC time of day
+  }
+  char buf[48];
+  std::snprintf(
+      buf, sizeof(buf), duration ? "%lld:%02lld:%02lld.%03d" : "%02lld:%02lld:%02lld.%03d",
+      static_cast<long long>(total / 3600), static_cast<long long>(total / 60 % 60), static_cast<long long>(total % 60),
+      ms);
+  return std::string(buf) + (duration ? "" : " UTC");
+}
 
 struct TextSpec {
   const char* widget;
@@ -111,8 +166,6 @@ struct TextSpec {
 };
 
 const std::vector<TextSpec> kTexts{
-    {"start_edit", "start", &Settings::start},
-    {"end_edit", "end", &Settings::end},
     {"world_frame_edit", "world_frame", &Settings::world_frame},
     {"name_edit", "name", &Settings::name},
 };
@@ -353,16 +406,18 @@ class TrajectoryDialog : public PJ::DialogPluginTyped {
     const size_t att_count = attitudeFieldCount();
     const auto att_kind = static_cast<traj::AttitudeKind>(settings_.attitude_kind);
 
-    for (const auto& combo : kCombos) {
-      wd.setItems(combo.widget, combo.items).setCurrentIndex(combo.widget, settings_.*combo.field);
+    for (const auto& radio : kRadios) {
+      for (int i = 0; i < radio.count; ++i) {
+        wd.setChecked(radioName(radio, i), i == settings_.*radio.field);
+      }
     }
     for (const auto& text : kTexts) {
       wd.setText(text.widget, settings_.*text.field);
     }
 
-    for (const char* name : {"axes_label", "axes_combo", "length_unit_label", "length_unit_combo"}) {
-      wd.setVisible(name, !wgs84);
-    }
+    wd.setDropTarget("positionGroup").setDropTarget("attitudeGroup");
+    setRadioVisible(wd, "axes", !wgs84);
+    setRadioVisible(wd, "length_unit", !wgs84);
     const auto pos_labels = wgs84 ? std::array<const char*, 3>{"Latitude (deg)", "Longitude (deg)", "Altitude (m)"}
                                   : std::array<const char*, 3>{"X", "Y", "Z"};
     for (size_t i = 0; i < kPositionFields; ++i) {
@@ -382,28 +437,34 @@ class TrajectoryDialog : public PJ::DialogPluginTyped {
       setFieldEdit(wd, base + "_edit", settings_.att_fields[i]);
     }
     const bool angles = att_kind == traj::AttitudeKind::kHeading || att_kind == traj::AttitudeKind::kRpy;
-    wd.setVisible("angle_unit_label", angles).setVisible("angle_unit_combo", angles);
-    const bool quat = att_kind == traj::AttitudeKind::kQuaternion;
-    wd.setVisible("quat_order_label", quat).setVisible("quat_order_combo", quat);
+    setRadioVisible(wd, "angle_unit", angles);
+
+    const std::vector<std::string> worlds = worldNames();
+    std::vector<std::string> world_items{"New"};
+    world_items.insert(world_items.end(), worlds.begin(), worlds.end());
+    const auto selected = std::find(worlds.begin(), worlds.end(), settings_.world_select);
+    wd.setItems("world_combo", world_items)
+        .setCurrentIndex("world_combo", selected == worlds.end() ? 0 : static_cast<int>(selected - worlds.begin()) + 1);
 
     const WorldAnchor* existing = existingWorld();
-    wd.setVisible("origin_mode_label", existing == nullptr).setVisible("origin_mode_combo", existing == nullptr);
-    if (existing != nullptr) {
+    const bool new_world = existing == nullptr;
+    wd.setVisible("world_frame_label", new_world)
+        .setVisible("world_frame_edit", new_world)
+        .setVisible("anchor_label", !new_world);
+    setRadioVisible(wd, "origin_mode", new_world);
+    if (!new_world) {
       const auto& p = existing->point;
       wd.setText(
-          "anchor_label", "World '" + settings_.world_frame + "' exists in this dataset; its anchor is used: " +
-                              (existing->wgs84 ? "latitude " + std::to_string(p.x) + ", longitude " +
-                                                     std::to_string(p.y) + ", altitude " + std::to_string(p.z)
-                                               : "NED " + std::to_string(p.x) + ", " + std::to_string(p.y) + ", " +
-                                                     std::to_string(p.z) + " m"));
-    } else {
-      wd.setText("anchor_label", "New world: its anchor comes from this trajectory.");
+          "anchor_label", existing->wgs84
+                              ? "Coordinates: WGS84\nPosition: latitude " + formatFixed(p.x, 8) + ", longitude " +
+                                    formatFixed(p.y, 8) + ", altitude " + formatFixed(p.z, 3) + " m"
+                              : "Coordinates: Cartesian (NED)\nPosition: " + formatFixed(p.x, 3) + ", " +
+                                    formatFixed(p.y, 3) + ", " + formatFixed(p.z, 3) + " m");
     }
     const bool custom_origin = existing == nullptr && settings_.origin_mode == 2;
     const auto origin_labels =
-        wgs84 ? pos_labels
-              : std::array<const char*, 3>{
-                    "X (input axes and unit)", "Y (input axes and unit)", "Z (input axes and unit)"};
+        wgs84 ? std::array<const char*, 3>{"Anchor latitude (deg)", "Anchor longitude (deg)", "Anchor altitude (m)"}
+              : std::array<const char*, 3>{"Anchor X", "Anchor Y", "Anchor Z"};
     for (size_t i = 0; i < 3; ++i) {
       const std::string base = "origin" + std::to_string(i + 1);
       wd.setVisible(base + "_label", custom_origin).setVisible(base + "_edit", custom_origin);
@@ -411,54 +472,130 @@ class TrajectoryDialog : public PJ::DialogPluginTyped {
     }
 
     const bool stream = isStream(settings_.pos_fields[0].dataset);
-    wd.setEnabled("start_edit", !stream).setEnabled("end_edit", !stream);
-    wd.setText(
-        "time_note_label", stream ? "Streaming dataset: the trajectory follows new data; no time range."
-                                  : "Seconds on the PlotJuggler time axis. Empty = no limit.");
+    // Bounds reset the handles in the host, so bounds come first. No time span is sent: with one, the host draws its
+    // own duration labels above the handles, and the note below shows the times in the chosen style instead.
+    wd.setRangeSliderBounds("range_slider", 0, kSliderSteps)
+        .setRangeSliderValues("range_slider", settings_.range_lower, settings_.range_upper)
+        .setEnabled("range_slider", !stream && span_.has_value());
+    for (int i = 0; i < 2; ++i) {
+      wd.setEnabled("time_style_radio" + std::to_string(i), span_.has_value());
+    }
+    std::string note = "Drop the position and attitude series to set the time range.";
+    std::string start_text;
+    std::string duration_text;
+    std::string end_text;
+    if (stream) {
+      note = "Streaming dataset: the trajectory follows new data; no time range.";
+    } else if (span_) {
+      const bool clock = settings_.time_style == 1;
+      const auto display = [&](int step) {
+        return static_cast<double>(stepToNs(*span_, step)) * 1e-9 + display_offset_s_;
+      };
+      const double start = display(settings_.range_lower);
+      const double end = display(settings_.range_upper);
+      start_text = formatDisplayTime(start, clock);
+      end_text = formatDisplayTime(end, clock);
+      duration_text = formatDuration(end - start, clock);
+      note = "Only the time where every series has data is available.";
+    }
+    wd.setText("time_start_label", start_text)
+        .setText("time_duration_label", duration_text)
+        .setText("time_end_label", end_text)
+        .setText("time_note_label", note);
 
-    wd.setText(
-        "topics_label", settings_.name.empty()
-                            ? "Topics: enter a trajectory name"
-                            : "Topics: " + topicBase(settings_) + "tf, " + topicBase(settings_) + "pose");
     wd.setText("status_label", status_);
     return wd.toJson();
   }
 
-  bool onIndexChanged(std::string_view name, int index) override {
-    for (const auto& combo : kCombos) {
-      if (name == combo.widget) {
-        settings_.*combo.field = clampIndex(index, combo.items.size());
-        return true;
+  bool onToggled(std::string_view name, bool checked) override {
+    if (!checked) {
+      return false;
+    }
+    for (const auto& radio : kRadios) {
+      for (int i = 0; i < radio.count; ++i) {
+        if (name == radioName(radio, i)) {
+          settings_.*radio.field = i;
+          if (radio.field == &Settings::attitude_kind && on_inputs_changed_) {
+            on_inputs_changed_();
+          }
+          return true;
+        }
       }
     }
     return false;
   }
 
-  /// One series per field: the dropped series replaces what the field held.
-  bool onDroppedItems(std::string_view name, const std::vector<DroppedItem>& items) override {
-    FieldRef* field = fieldFor(name);
-    if (field == nullptr) {
+  bool onIndexChanged(std::string_view name, int index) override {
+    if (name == "world_combo") {
+      const std::vector<std::string> worlds = worldNames();
+      settings_.world_select = index > 0 && static_cast<size_t>(index) <= worlds.size()
+                                   ? worlds[static_cast<size_t>(index) - 1]
+                                   : std::string();
+      return true;
+    }
+    return false;
+  }
+
+  bool onRangeChanged(std::string_view name, int lower, int upper) override {
+    if (name != "range_slider") {
       return false;
     }
-    if (items.size() != 1) {
-      status_ = "Error: drop one series per field";
+    settings_.range_lower = std::clamp(lower, 0, kSliderSteps);
+    settings_.range_upper = std::clamp(upper, 0, kSliderSteps);
+    return false;
+  }
+
+  /// A drop on a group (or on one of its fields) fills the group's fields in order from the first one, up to the
+  /// group's size. A single series goes to the field it was dropped on, or to the first empty one when dropped on the
+  /// group.
+  bool onDroppedItems(std::string_view name, const std::vector<DroppedItem>& items) override {
+    auto target = dropTarget(name);
+    if (!target) {
+      return false;
+    }
+    if (items.empty()) {
+      return true;
+    }
+    if (target->capacity == 0) {
+      status_ = "Error: choose an attitude type first";
+      return true;
+    }
+    if (items.size() > target->capacity) {
+      status_ = "Error: drop at most " + std::to_string(target->capacity) + " series here";
       return true;
     }
     if (on_poll_) {
       on_poll_();
     }
-    const DroppedItem& item = items.front();
-    const DatasetFields* dataset = datasetById(item.data_source_id);
-    if (dataset == nullptr) {
-      status_ = "Error: cannot tell which dataset '" + item.name + "' belongs to";
-      return true;
+    std::vector<FieldRef> refs;
+    for (const DroppedItem& item : items) {
+      const DatasetFields* dataset = datasetById(item.data_source_id);
+      if (dataset == nullptr) {
+        status_ = "Error: cannot tell which dataset '" + item.name + "' belongs to";
+        return true;
+      }
+      if (std::find(dataset->paths.begin(), dataset->paths.end(), item.name) == dataset->paths.end()) {
+        status_ = "Error: '" + item.name + "' is not a numeric series";
+        return true;
+      }
+      refs.push_back({dataset->name, item.name});
     }
-    if (std::find(dataset->paths.begin(), dataset->paths.end(), item.name) == dataset->paths.end()) {
-      status_ = "Error: '" + item.name + "' is not a numeric series";
-      return true;
+    if (refs.size() == 1) {
+      size_t slot = target->index;
+      if (target->on_group) {
+        const FieldRef* end = target->fields + target->capacity;
+        const FieldRef* empty = std::find_if(
+            target->fields, target->fields + target->capacity, [](const FieldRef& f) { return f.empty(); });
+        slot = empty == end ? 0 : static_cast<size_t>(empty - target->fields);
+      }
+      target->fields[slot] = std::move(refs.front());
+    } else {
+      std::move(refs.begin(), refs.end(), target->fields);
     }
-    *field = {dataset->name, item.name};
     status_.clear();
+    if (on_inputs_changed_) {
+      on_inputs_changed_();
+    }
     return true;
   }
 
@@ -466,8 +603,7 @@ class TrajectoryDialog : public PJ::DialogPluginTyped {
     for (const auto& spec : kTexts) {
       if (name == spec.widget) {
         settings_.*spec.field = std::string(text);
-        // Refresh the topic preview and the world's anchor.
-        return spec.field == &Settings::name || spec.field == &Settings::world_frame;
+        return false;
       }
     }
     for (size_t i = 0; i < 3; ++i) {
@@ -499,12 +635,14 @@ class TrajectoryDialog : public PJ::DialogPluginTyped {
 
   std::string saveConfig() const override {
     nlohmann::json j;
-    for (const auto& combo : kCombos) {
-      j[combo.json_key] = settings_.*combo.field;
+    for (const auto& radio : kRadios) {
+      j[radio.name] = settings_.*radio.field;
     }
     for (const auto& text : kTexts) {
       j[text.json_key] = settings_.*text.field;
     }
+    j["world_select"] = settings_.world_select;
+    j["range"] = std::array<int, 2>{settings_.range_lower, settings_.range_upper};
     j["pos_fields"] = settings_.pos_fields;
     j["att_fields"] = settings_.att_fields;
     j["origin"] = settings_.origin;
@@ -518,12 +656,16 @@ class TrajectoryDialog : public PJ::DialogPluginTyped {
     }
     try {
       Settings s;
-      for (const auto& combo : kCombos) {
-        s.*combo.field = clampIndex(j.value(combo.json_key, s.*combo.field), combo.items.size());
+      for (const auto& radio : kRadios) {
+        s.*radio.field = clampIndex(j.value(radio.name, s.*radio.field), static_cast<size_t>(radio.count));
       }
       for (const auto& text : kTexts) {
         s.*text.field = j.value(text.json_key, s.*text.field);
       }
+      s.world_select = j.value("world_select", s.world_select);
+      const auto range = j.value("range", std::array<int, 2>{0, kSliderSteps});
+      s.range_lower = std::clamp(range[0], 0, kSliderSteps);
+      s.range_upper = std::clamp(range[1], 0, kSliderSteps);
       s.pos_fields = j.value("pos_fields", s.pos_fields);
       s.att_fields = j.value("att_fields", s.att_fields);
       s.origin = j.value("origin", s.origin);
@@ -575,25 +717,66 @@ class TrajectoryDialog : public PJ::DialogPluginTyped {
     on_poll_ = std::move(cb);
   }
 
- private:
-  /// The anchor of the chosen world in the position series' dataset, when that world already exists.
-  const WorldAnchor* existingWorld() const {
-    const DatasetFields* dataset = datasetByName(settings_.pos_fields[0].dataset);
-    return dataset == nullptr ? nullptr : dataset->world(settings_.world_frame);
+  void setOnInputsChanged(std::function<void()> cb) {
+    on_inputs_changed_ = std::move(cb);
   }
 
-  FieldRef* fieldFor(std::string_view widget) {
+  /// The time where every input series has data, in absolute nanoseconds; nullopt when it is not known.
+  /// `display_offset_s` is added to absolute seconds to get the PlotJuggler display axis.
+  void setSpan(std::optional<Span> span, double display_offset_s = 0.0) {
+    span_ = span;
+    display_offset_s_ = display_offset_s;
+  }
+
+  /// The anchor of the selected world in the position series' dataset; nullptr for a new world.
+  const WorldAnchor* existingWorld() const {
+    const DatasetFields* dataset = datasetByName(settings_.pos_fields[0].dataset);
+    return dataset == nullptr || settings_.world_select.empty() ? nullptr : dataset->world(settings_.world_select);
+  }
+
+  /// The world the trajectory goes into: the selected existing world, else the typed name of a new one.
+  const std::string& worldName() const {
+    return existingWorld() != nullptr ? settings_.world_select : settings_.world_frame;
+  }
+
+ private:
+  /// Names of the worlds in the position series' dataset.
+  std::vector<std::string> worldNames() const {
+    std::vector<std::string> names;
+    if (const DatasetFields* dataset = datasetByName(settings_.pos_fields[0].dataset)) {
+      for (const auto& entry : dataset->worlds) {
+        names.push_back(entry.first);
+      }
+    }
+    return names;
+  }
+
+  /// The fields a drop on `widget` fills: `fields[0..capacity)`. `index` is the field dropped on, unless `on_group`.
+  struct DropTarget {
+    FieldRef* fields;
+    size_t capacity;
+    size_t index;
+    bool on_group;
+  };
+
+  std::optional<DropTarget> dropTarget(std::string_view widget) {
+    if (widget == "positionGroup") {
+      return DropTarget{settings_.pos_fields.data(), kPositionFields, 0, true};
+    }
+    if (widget == "attitudeGroup") {
+      return DropTarget{settings_.att_fields.data(), attitudeFieldCount(), 0, true};
+    }
     for (size_t i = 0; i < kPositionFields; ++i) {
       if (widget == "pos" + std::to_string(i + 1) + "_edit") {
-        return &settings_.pos_fields[i];
+        return DropTarget{settings_.pos_fields.data(), kPositionFields, i, false};
       }
     }
     for (size_t i = 0; i < kAttitudeFields; ++i) {
       if (widget == "att" + std::to_string(i + 1) + "_edit") {
-        return &settings_.att_fields[i];
+        return DropTarget{settings_.att_fields.data(), attitudeFieldCount(), i, false};
       }
     }
-    return nullptr;
+    return std::nullopt;
   }
 
   static void setFieldEdit(PJ::WidgetData& wd, const std::string& name, const FieldRef& field) {
@@ -603,12 +786,11 @@ class TrajectoryDialog : public PJ::DialogPluginTyped {
   std::array<std::string, 4> attitudeLabels() const {
     switch (static_cast<traj::AttitudeKind>(settings_.attitude_kind)) {
       case traj::AttitudeKind::kHeading:
-        return {"Heading (from north, clockwise)", "", "", ""};
+        return {"Heading", "", "", ""};
       case traj::AttitudeKind::kRpy:
         return {"Roll", "Pitch", "Yaw"};
       case traj::AttitudeKind::kQuaternion:
-        return settings_.quat_order == 0 ? std::array<std::string, 4>{"q w", "q x", "q y", "q z"}
-                                         : std::array<std::string, 4>{"q x", "q y", "q z", "q w"};
+        return {"w", "x", "y", "z"};
       case traj::AttitudeKind::kNone:
         break;
     }
@@ -620,6 +802,9 @@ class TrajectoryDialog : public PJ::DialogPluginTyped {
   std::string status_;
   std::function<void()> on_create_;
   std::function<bool()> on_poll_;
+  std::function<void()> on_inputs_changed_;
+  std::optional<Span> span_;
+  double display_offset_s_ = 0.0;
   std::chrono::steady_clock::time_point last_poll_{};
 };
 
@@ -647,6 +832,7 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
     if (!callbacks_wired_) {
       dialog_.setOnCreate([this]() { create(); });
       dialog_.setOnPoll([this]() { return refreshCatalog(); });
+      dialog_.setOnInputsChanged([this]() { updateSpan(); });
       callbacks_wired_ = true;
     }
     refreshCatalog();
@@ -669,6 +855,7 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
     if (!dialog_.loadConfig(config_json)) {
       return PJ::unexpected("Invalid Trajectory Creator configuration");
     }
+    updateSpan();
     return PJ::okStatus();
   }
 
@@ -718,7 +905,11 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
         it->worlds.emplace(record->world, record->anchor);  // every trajectory of a world carries the same anchor
       }
     }
-    return dialog_.setCatalog(std::move(datasets));
+    const bool changed = dialog_.setCatalog(std::move(datasets));
+    if (changed) {
+      updateSpan();
+    }
+    return changed;
   }
 
   void fail(const std::string& message) {
@@ -769,15 +960,13 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
     return inputs;
   }
 
-  PJ::Expected<traj::Config> configFrom(
-      const Settings& s, const DatasetFields& dataset, const traj::Inputs& inputs, bool stream) {
+  PJ::Expected<traj::Config> configFrom(const Settings& s, const traj::Inputs& inputs, bool stream) {
     traj::Config c;
     c.position_kind = static_cast<traj::PositionKind>(s.position_kind);
     c.axes = static_cast<traj::WorldAxes>(s.axes);
     c.length_unit = static_cast<traj::LengthUnit>(s.length_unit);
     c.attitude_kind = static_cast<traj::AttitudeKind>(s.attitude_kind);
     c.angle_unit = static_cast<traj::AngleUnit>(s.angle_unit);
-    c.quat_order = static_cast<traj::QuatOrder>(s.quat_order);
     c.origin_mode = static_cast<traj::OriginMode>(s.origin_mode);
     c.vehicle_frame = static_cast<traj::VehicleFrame>(s.vehicle_axes);
     if (c.origin_mode == traj::OriginMode::kCustom) {
@@ -800,31 +989,79 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
     if (stream) {
       return c;
     }
-    if (s.start.empty() && s.end.empty()) {
+    // The handles are fractions of the span where every series has data; a handle at its end means no limit.
+    const auto span = commonSpan(inputs, traj::attitudeSeriesCount(c.attitude_kind));
+    if (!span) {
       return c;
     }
-    // Start and end are display-axis seconds (what the timeline shows). The display axis is the absolute time shifted
-    // by the dataset's display offset, so one reference sample converted by the host gives the shift.
-    const auto playback = services().get<PJ::sdk::PlaybackHostService>();
-    if (!playback) {
-      return PJ::unexpected(std::string("the host offers no time-axis conversion; leave start and end empty"));
+    if (s.range_lower > 0) {
+      c.start_ns = stepToNs(*span, s.range_lower);
     }
-    const int64_t ref_ns = inputs.pos[0].t.front();
-    const auto ref_s = playback->toDisplayTimeForSource(dataset.source, ref_ns);
-    if (!ref_s) {
-      return PJ::unexpected("cannot convert the time range: " + ref_s.error());
-    }
-    for (const auto& [text, out] : {std::pair{&s.start, &c.start_ns}, std::pair{&s.end, &c.end_ns}}) {
-      if (text->empty()) {
-        continue;
-      }
-      const auto seconds = parseDouble(*text);
-      if (!seconds) {
-        return PJ::unexpected(std::string("the start and end times must be numbers (seconds) or empty"));
-      }
-      *out = ref_ns + static_cast<int64_t>(std::llround((*seconds - *ref_s) * static_cast<double>(kNsPerSec)));
+    if (s.range_upper < kSliderSteps) {
+      c.end_ns = stepToNs(*span, s.range_upper);
     }
     return c;
+  }
+
+  /// First and last timestamp where every input series has data; nullopt without an overlap.
+  static std::optional<std::pair<int64_t, int64_t>> commonSpan(const traj::Inputs& inputs, size_t att_count) {
+    int64_t lo = std::numeric_limits<int64_t>::min();
+    int64_t hi = std::numeric_limits<int64_t>::max();
+    const auto narrow = [&](const traj::Series& s) {
+      lo = std::max(lo, s.t.front());
+      hi = std::min(hi, s.t.back());
+    };
+    for (const auto& s : inputs.pos) {
+      narrow(s);
+    }
+    for (size_t i = 0; i < att_count; ++i) {
+      narrow(inputs.att[i]);
+    }
+    return lo < hi ? std::optional(std::pair{lo, hi}) : std::nullopt;
+  }
+
+  /// Recomputes the time range the slider spans. Reads the input series, so it runs when they change, not on a timer.
+  void updateSpan() {
+    dialog_.setSpan(std::nullopt);
+    if (!toolboxHostBound()) {
+      return;
+    }
+    const Settings& s = dialog_.settings();
+    const size_t att_count = dialog_.attitudeFieldCount();
+    std::array<std::string, kPositionFields> pos_paths;
+    std::array<std::string, kAttitudeFields> att_paths;
+    for (size_t i = 0; i < kPositionFields; ++i) {
+      if (s.pos_fields[i].empty() || s.pos_fields[i].dataset != s.pos_fields[0].dataset) {
+        return;
+      }
+      pos_paths[i] = s.pos_fields[i].path;
+    }
+    for (size_t i = 0; i < att_count; ++i) {
+      if (s.att_fields[i].empty() || s.att_fields[i].dataset != s.pos_fields[0].dataset) {
+        return;
+      }
+      att_paths[i] = s.att_fields[i].path;
+    }
+    const DatasetFields* dataset = dialog_.datasetByName(s.pos_fields[0].dataset);
+    if (dataset == nullptr) {
+      return;
+    }
+    const auto inputs = readInputs(*dataset, pos_paths, att_paths, att_count);
+    if (!inputs) {
+      return;
+    }
+    const auto span = commonSpan(*inputs, att_count);
+    if (!span) {
+      return;
+    }
+    // The display axis is the absolute time shifted by the dataset's display offset; one converted sample gives it.
+    double offset_s = 0.0;
+    if (const auto playback = services().get<PJ::sdk::PlaybackHostService>()) {
+      if (const auto shown = playback->toDisplayTimeForSource(dataset->source, span->first)) {
+        offset_s = *shown - static_cast<double>(span->first) * 1e-9;
+      }
+    }
+    dialog_.setSpan(span, offset_s);
   }
 
   /// A topic name must be new: the host returns the existing topic for a repeated name, and a second pass of poses
@@ -907,17 +1144,23 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
       fail("dataset '" + used.front()->dataset + "' is not loaded");
       return;
     }
-    if (s.name.empty() || s.world_frame.empty()) {
+    const WorldAnchor* existing = dialog_.existingWorld();
+    const std::string world_name = dialog_.worldName();
+    if (s.name.empty() || world_name.empty()) {
       fail("the trajectory name and the world name must not be empty");
       return;
     }
     // The trajectory name is also its vehicle frame, so it must not be a world frame.
-    if (s.name == s.world_frame || dataset->world(s.name) != nullptr) {
+    if (s.name == world_name || dataset->world(s.name) != nullptr) {
       fail("'" + s.name + "' is a world in this dataset; pick another trajectory name");
       return;
     }
-    if (dataset->trajectories.count(s.world_frame) != 0) {
-      fail("'" + s.world_frame + "' is a trajectory in this dataset; pick another world name");
+    if (existing == nullptr && dataset->world(world_name) != nullptr) {
+      fail("world '" + world_name + "' already exists in this dataset; select it in the World list");
+      return;
+    }
+    if (dataset->trajectories.count(world_name) != 0) {
+      fail("'" + world_name + "' is a trajectory in this dataset; pick another world name");
       return;
     }
     // The two horizontal components are one measurement and share its timestamps.
@@ -930,10 +1173,9 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
       return;
     }
     const bool wgs84 = s.position_kind == 1;
-    const WorldAnchor* existing = dataset->world(s.world_frame);
     if (existing != nullptr && existing->wgs84 != wgs84) {
       fail(
-          "world '" + s.world_frame + "' is anchored in " + (existing->wgs84 ? "WGS84" : "Cartesian") +
+          "world '" + world_name + "' is anchored in " + (existing->wgs84 ? "WGS84" : "Cartesian") +
           " coordinates; use the same position type or another world name");
       return;
     }
@@ -951,7 +1193,7 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
       fail(inputs.error());
       return;
     }
-    auto config = configFrom(s, *dataset, *inputs, stream);
+    auto config = configFrom(s, *inputs, stream);
     if (!config) {
       fail(config.error());
       return;
@@ -982,7 +1224,7 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
     // The anchor is written once, at registration: the host has no call to change a topic's metadata later.
     PJ::sdk::ObjectTopicMetadataBuilder record;
     record.string(kNameKey, s.name)
-        .string(kWorldKey, s.world_frame)
+        .string(kWorldKey, world_name)
         .string(kAnchorKindKey, wgs84 ? "wgs84" : "ned")
         .string(kAnchorKey, formatAnchor(built.anchor));
     auto tf_topic = host.registerObjectTopicOnDataset(
@@ -1009,7 +1251,7 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
     live.config.timeline = built.timeline;
     live.tf_topic = *tf_topic;
     live.pose_topic = *pose_topic;
-    live.world_frame = s.world_frame;
+    live.world_frame = world_name;
     live.vehicle_frame = s.name;
     live.last_ts_ns = built.samples.back().ts_ns;
 
@@ -1024,12 +1266,12 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
       live_.push_back(std::move(live));
     }
 
-    std::string message = "Created " + std::to_string(*written) + " poses '" + s.world_frame + "' -> '" + s.name +
+    std::string message = "Created " + std::to_string(*written) + " poses '" + world_name + "' -> '" + s.name +
                           "' in " + tf_name + " and " + pose_name + " of '" + dataset->name + "'";
     if (built.skipped != 0) {
       message += " (" + std::to_string(built.skipped) + " invalid quaternions skipped)";
     }
-    message += (existing != nullptr ? ". Anchor of world '" : ". New world '") + s.world_frame + "', anchor " +
+    message += (existing != nullptr ? ". Anchor of world '" : ". New world '") + world_name + "', anchor " +
                (wgs84 ? "(lat, lon, alt) " : "(NED m) ") + std::to_string(built.anchor.x) + ", " +
                std::to_string(built.anchor.y) + ", " + std::to_string(built.anchor.z);
     if (stream) {

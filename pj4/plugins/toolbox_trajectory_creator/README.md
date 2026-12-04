@@ -5,9 +5,10 @@ Toolbox that turns scalar position and attitude series into a trajectory for the
 ## Features
 
 - **Any position source:** Cartesian x / y / z (NED or ENU; mm, cm, m or ft) or WGS84 latitude / longitude / altitude.
-- **Optional attitude:** none, heading only, roll / pitch / yaw (3-2-1) or a quaternion (`w,x,y,z` or `x,y,z,w`), in
-  radians or degrees.
-- **Drag and drop:** drag a series from the curve list onto each field.
+- **Optional attitude:** none, heading only, roll / pitch / yaw (3-2-1) or a quaternion (`w,x,y,z`), in
+  radians or degrees (degrees by default).
+- **Drag and drop:** drag a series from the curve list onto a field, or several series at once to fill the fields in
+  order.
 - **Time alignment:** position and attitude are interpolated onto one timeline, and the output can be cut to a time
   range.
 - **Worlds with shared anchors:** trajectories in the same world share one origin, so they line up in the 3D view. A

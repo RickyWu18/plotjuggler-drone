@@ -6,13 +6,16 @@
 - First version, following `docs/trajectory_toolbox_design.md`: builds `_trajectory/<name>/tf`
   (`kFrameTransforms`, `<world>` -> `<name>`) and `.../pose` (`kPosesInFrame`) on the source dataset from scalar
   series.
-- Input series are dragged from the curve list onto their field, one series per field. x and y (latitude and
-  longitude) must come from the same topic.
+- Input series are dragged from the curve list onto a field, or several at once to fill the fields in order. x and y
+  (latitude and longitude) must come from the same topic. Choices with a few options use segmented selectors.
+- Time range: a two-handle slider over the time where every input series has data; the start and end are shown as seconds or as a clock.
+- World list: pick a new world (name field) or an existing world of the dataset (shows its coordinate type and
+  anchor).
 - Worlds: each world in a dataset has one anchor, set by its first trajectory and reused by the others; stored in the
   `tf` topic metadata. Needs a host with SDK 0.38.0 (object topics in the catalog).
 - Position: Cartesian (NED or ENU; mm, cm, m or ft) or WGS84 latitude / longitude / altitude.
-- Attitude (reference NED, body FRD): none, heading, roll / pitch / yaw (3-2-1) or a quaternion (`w,x,y,z` or
-  `x,y,z,w`), in radians or degrees.
+- Attitude (reference NED, body FRD): none, heading, roll / pitch / yaw (3-2-1) or a quaternion (`w,x,y,z`), in
+  degrees (default) or radians.
 - Anchor of a new world: none, auto (first position sample at or after the start time, whatever the attitude
   series) or custom; optional time range; output vehicle axes FRD or FLU.
 - Streaming datasets (`[stream] ` prefix): the trajectory follows new data; the time range is disabled.
