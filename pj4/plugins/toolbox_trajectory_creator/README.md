@@ -1,0 +1,42 @@
+# Trajectory Creator (PJ4)
+
+Toolbox that turns scalar position and attitude series into a trajectory for the PlotJuggler 4 3D scene.
+
+## Features
+
+- **Any position source:** Cartesian x / y / z (NED or ENU; mm, cm, m or ft) or WGS84 latitude / longitude / altitude.
+- **Optional attitude:** none, heading only, roll / pitch / yaw (3-2-1) or a quaternion (`w,x,y,z` or `x,y,z,w`), in
+  radians or degrees.
+- **Drag and drop:** drag a series from the curve list onto each field.
+- **Time alignment:** position and attitude are interpolated onto one timeline, and the output can be cut to a time
+  range.
+- **Worlds with shared anchors:** trajectories in the same world share one origin, so they line up in the 3D view. A
+  dataset can have several worlds. See [docs/worlds.md](docs/worlds.md).
+- **Standard 3D output:** each trajectory is written back to its source dataset as two topics.
+  - `_trajectory/<name>/tf` (`FrameTransforms`, `<world>` -> `<name>`).
+  - `_trajectory/<name>/pose` (`PosesInFrame`, in `<world>`).
+- **Streaming:** on a streaming dataset, the trajectory grows as new data arrives.
+
+Needs PlotJuggler with SDK 0.38.0 or later.
+
+## Quick start
+
+1. Open **Trajectory Creator** from the toolbox menu.
+2. Choose the position coordinates. Drag a series onto each of the X, Y and Z fields (latitude, longitude and altitude
+   for WGS84). X and Y must come from the same topic.
+3. Optional: choose an attitude mode and drag its series onto the attitude fields.
+4. Enter a trajectory name. Keep the world name `world`, or enter another one.
+5. Click **Create trajectory**. The status line shows the number of poses and the world's anchor.
+6. In the 3D tab, drag `_trajectory/<name>/tf` or `_trajectory/<name>/pose` onto the view.
+   - TF: right-click the frame's axes to show a trail.
+   - Pose: enable the trail in the layer settings.
+
+To compare two flights or two sensors, create both trajectories with the same world name. The second one reuses the
+first one's anchor.
+
+## Limits
+
+- A trajectory name can be used once per dataset. To rebuild a trajectory, use a new name.
+- Names are checked only against the trajectories and worlds that this toolbox created. They are not checked against
+  TF frames from other sources, such as a ROS bag.
+- Streaming: the output topics have no retention limit yet, and each update reads the full input series again.

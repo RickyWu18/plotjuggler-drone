@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>TrajectoryCreatorDialog</class>
+ <widget class="QWidget" name="TrajectoryCreatorDialog">
+  <property name="geometry">
+   <rect><x>0</x><y>0</y><width>520</width><height>900</height></rect>
+  </property>
+  <property name="windowTitle">
+   <string>Trajectory Creator</string>
+  </property>
+  <layout class="QVBoxLayout" name="mainLayout">
+   <item>
+    <widget class="QGroupBox" name="positionGroup">
+     <property name="title"><string>Input: position</string></property>
+     <layout class="QGridLayout" name="positionGrid">
+      <item row="1" column="0"><widget class="QLabel" name="position_kind_label"><property name="text"><string>Coordinates</string></property></widget></item>
+      <item row="1" column="1"><widget class="QComboBox" name="position_kind_combo"/></item>
+      <item row="2" column="0"><widget class="QLabel" name="axes_label"><property name="text"><string>Axes</string></property></widget></item>
+      <item row="2" column="1"><widget class="QComboBox" name="axes_combo"/></item>
+      <item row="3" column="0"><widget class="QLabel" name="length_unit_label"><property name="text"><string>Length unit</string></property></widget></item>
+      <item row="3" column="1"><widget class="QComboBox" name="length_unit_combo"/></item>
+      <item row="4" column="0"><widget class="QLabel" name="pos1_label"><property name="text"><string>X</string></property></widget></item>
+      <item row="4" column="1"><widget class="QLineEdit" name="pos1_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
+      <item row="5" column="0"><widget class="QLabel" name="pos2_label"><property name="text"><string>Y</string></property></widget></item>
+      <item row="5" column="1"><widget class="QLineEdit" name="pos2_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
+      <item row="6" column="0"><widget class="QLabel" name="pos3_label"><property name="text"><string>Z</string></property></widget></item>
+      <item row="6" column="1"><widget class="QLineEdit" name="pos3_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="attitudeGroup">
+     <property name="title"><string>Input: attitude (reference NED, body FRD)</string></property>
+     <layout class="QGridLayout" name="attitudeGrid">
+      <item row="0" column="0"><widget class="QLabel" name="attitude_kind_label"><property name="text"><string>Attitude</string></property></widget></item>
+      <item row="0" column="1"><widget class="QComboBox" name="attitude_kind_combo"/></item>
+      <item row="1" column="0"><widget class="QLabel" name="att1_label"><property name="text"><string>Heading</string></property></widget></item>
+      <item row="1" column="1"><widget class="QLineEdit" name="att1_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
+      <item row="2" column="0"><widget class="QLabel" name="att2_label"><property name="text"><string>Pitch</string></property></widget></item>
+      <item row="2" column="1"><widget class="QLineEdit" name="att2_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
+      <item row="3" column="0"><widget class="QLabel" name="att3_label"><property name="text"><string>Yaw</string></property></widget></item>
+      <item row="3" column="1"><widget class="QLineEdit" name="att3_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
+      <item row="4" column="0"><widget class="QLabel" name="att4_label"><property name="text"><string>Z</string></property></widget></item>
+      <item row="4" column="1"><widget class="QLineEdit" name="att4_edit"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>Drop a series here</string></property></widget></item>
+      <item row="5" column="0"><widget class="QLabel" name="angle_unit_label"><property name="text"><string>Angle unit</string></property></widget></item>
+      <item row="5" column="1"><widget class="QComboBox" name="angle_unit_combo"/></item>
+      <item row="6" column="0"><widget class="QLabel" name="quat_order_label"><property name="text"><string>Quaternion order</string></property></widget></item>
+      <item row="6" column="1"><widget class="QComboBox" name="quat_order_combo"/></item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="originGroup">
+     <property name="title"><string>World (root frame, ENU)</string></property>
+     <layout class="QGridLayout" name="originGrid">
+      <item row="0" column="0"><widget class="QLabel" name="world_frame_label"><property name="text"><string>World name</string></property></widget></item>
+      <item row="0" column="1"><widget class="QLineEdit" name="world_frame_edit"/></item>
+      <item row="1" column="0" colspan="2"><widget class="QLabel" name="anchor_label"><property name="wordWrap"><bool>true</bool></property><property name="text"><string/></property></widget></item>
+      <item row="2" column="0"><widget class="QLabel" name="origin_mode_label"><property name="text"><string>Anchor</string></property></widget></item>
+      <item row="2" column="1"><widget class="QComboBox" name="origin_mode_combo"/></item>
+      <item row="3" column="0"><widget class="QLabel" name="origin1_label"><property name="text"><string>X</string></property></widget></item>
+      <item row="3" column="1"><widget class="QLineEdit" name="origin1_edit"/></item>
+      <item row="4" column="0"><widget class="QLabel" name="origin2_label"><property name="text"><string>Y</string></property></widget></item>
+      <item row="4" column="1"><widget class="QLineEdit" name="origin2_edit"/></item>
+      <item row="5" column="0"><widget class="QLabel" name="origin3_label"><property name="text"><string>Z</string></property></widget></item>
+      <item row="5" column="1"><widget class="QLineEdit" name="origin3_edit"/></item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="timeGroup">
+     <property name="title"><string>Input: time range (optional)</string></property>
+     <layout class="QGridLayout" name="timeGrid">
+      <item row="0" column="0"><widget class="QLabel" name="start_label"><property name="text"><string>Start (s)</string></property></widget></item>
+      <item row="0" column="1"><widget class="QLineEdit" name="start_edit"/></item>
+      <item row="1" column="0"><widget class="QLabel" name="end_label"><property name="text"><string>End (s)</string></property></widget></item>
+      <item row="1" column="1"><widget class="QLineEdit" name="end_edit"/></item>
+      <item row="2" column="0" colspan="2"><widget class="QLabel" name="time_note_label"><property name="wordWrap"><bool>true</bool></property><property name="text"><string/></property></widget></item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="outputGroup">
+     <property name="title"><string>Output</string></property>
+     <layout class="QGridLayout" name="outputGrid">
+      <item row="0" column="0"><widget class="QLabel" name="vehicle_axes_label"><property name="text"><string>Vehicle axes</string></property></widget></item>
+      <item row="0" column="1"><widget class="QComboBox" name="vehicle_axes_combo"/></item>
+      <item row="1" column="0"><widget class="QLabel" name="name_label"><property name="text"><string>Trajectory name (vehicle frame)</string></property></widget></item>
+      <item row="1" column="1"><widget class="QLineEdit" name="name_edit"/></item>
+      <item row="2" column="0" colspan="2"><widget class="QLabel" name="topics_label"><property name="wordWrap"><bool>true</bool></property><property name="text"><string/></property></widget></item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="btn_create"><property name="text"><string>Create trajectory</string></property></widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="status_label">
+     <property name="text"><string/></property>
+     <property name="wordWrap"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item>
+    <spacer name="bottomSpacer">
+     <property name="orientation"><enum>Qt::Vertical</enum></property>
+     <property name="sizeHint" stdset="0"><size><width>20</width><height>40</height></size></property>
+    </spacer>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>
