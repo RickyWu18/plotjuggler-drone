@@ -1,5 +1,5 @@
 {
-  "id": "toolbox-trajectory-creator",
+  "id": "trajectory-creator",
   "name": "Trajectory Creator",
   "version": "0.1.0",
   "description": "Builds a 3D trajectory (a TF topic, optionally with a vehicle model) from scalar position and attitude series so it shows up in the 3D scene.",
