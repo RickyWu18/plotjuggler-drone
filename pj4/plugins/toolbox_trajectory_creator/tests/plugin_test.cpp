@@ -4,6 +4,7 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 
 #include "pj_base/sdk/service_traits.hpp"
 #include "pj_plugins/host/dialog_handle.hpp"
@@ -126,6 +127,24 @@ TEST(TrajectoryPlugin, DialogShowsSettingsAndDisablesCreateWithoutData) {
   EXPECT_TRUE(data.at("att3_edit").at("visible").get<bool>());
   EXPECT_TRUE(data.at("att4_edit").at("drop_target").get<bool>());
   EXPECT_FALSE(data.at("att4_edit").at("visible").get<bool>());
+}
+
+TEST(TrajectoryPlugin, CartesianFieldsAreNamedAfterTheChosenAxes) {
+  for (const auto& [axes, x_label, y_label, anchor_z_label] :
+       {std::tuple{0, "X (north)", "Y (east)", "Anchor Z (down)"},
+        std::tuple{1, "X (east)", "Y (north)", "Anchor Z (up)"}}) {
+    auto fixture = makeFixture();
+    fixture.bind();
+    auto config = nlohmann::json::parse(kConfig);
+    config["position_kind"] = 0;
+    config["axes"] = axes;
+    ASSERT_TRUE(fixture.handle.loadConfig(config.dump()));
+    auto dialog = PJ::DialogHandle::fromBorrowed(fixture.handle.getDialog());
+    const auto data = nlohmann::json::parse(dialog.widget_data());
+    EXPECT_EQ(data.at("pos1_label").at("text"), x_label);
+    EXPECT_EQ(data.at("pos2_label").at("text"), y_label);
+    EXPECT_EQ(data.at("origin3_label").at("text"), anchor_z_label);
+  }
 }
 
 TEST(TrajectoryPlugin, ModelSizeFollowsTheModelUntilTheUserTypesOne) {

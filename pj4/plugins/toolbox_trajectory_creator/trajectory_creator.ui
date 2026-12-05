@@ -184,7 +184,7 @@
     <widget class="QGroupBox" name="outputGroup">
      <property name="title"><string>Output</string></property>
      <layout class="QGridLayout" name="outputGrid">
-      <item row="0" column="0"><widget class="QLabel" name="vehicle_axes_label"><property name="text"><string>Vehicle</string></property><property name="toolTip"><string>Vehicle axes. FRD: forward, right, down. FLU: forward, left, up.</string></property></widget></item>
+      <item row="0" column="0"><widget class="QLabel" name="vehicle_axes_label"><property name="text"><string>Body coordinate</string></property><property name="toolTip"><string>Body coordinate. FRD: forward, right, down. FLU: forward, left, up.</string></property></widget></item>
       <item row="0" column="1">
        <layout class="QHBoxLayout" name="vehicle_axes_row">
         <property name="spacing"><number>0</number></property>

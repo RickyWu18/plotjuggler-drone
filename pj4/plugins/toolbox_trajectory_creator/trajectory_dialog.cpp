@@ -122,6 +122,12 @@ std::string anchorText(const WorldAnchor& anchor) {
                             ", " + formatFixed(p.z, 3) + " m";
 }
 
+/// The names of the x / y / z axes of Cartesian input, so the field shows which way each one points.
+std::array<const char*, 3> cartesianAxisNames(WorldAxes axes) {
+  return axes == WorldAxes::kEnu ? std::array<const char*, 3>{"X (east)", "Y (north)", "Z (up)"}
+                                 : std::array<const char*, 3>{"X (north)", "Y (east)", "Z (down)"};
+}
+
 }  // namespace
 
 std::string TrajectoryDialog::manifest() const {
@@ -155,7 +161,7 @@ std::string TrajectoryDialog::widget_data() {
   setScaleEdit(wd, "length", true, s.length_unit == LengthUnit::kCustom, presetScale(s.length_unit), s.length_scale);
   setScaleEdit(wd, "geo", wgs84, s.geo_unit == GeoUnit::kCustom, presetScale(s.geo_unit), s.geo_scale);
   const auto pos_labels = wgs84 ? std::array<const char*, kPositionFields>{"Latitude", "Longitude", "Altitude"}
-                                : std::array<const char*, kPositionFields>{"X", "Y", "Z"};
+                                : cartesianAxisNames(s.axes);
   for (size_t i = 0; i < kPositionFields; ++i) {
     const std::string base = "pos" + std::to_string(i + 1);
     wd.setText(base + "_label", pos_labels[i]);
@@ -202,13 +208,13 @@ std::string TrajectoryDialog::widget_data() {
   setScaleEdit(
       wd, "anchor_geo", custom_origin && wgs84, s.anchor_geo_unit == GeoUnit::kCustom, presetScale(s.anchor_geo_unit),
       s.anchor_geo_scale);
-  const auto origin_labels = wgs84
-                                 ? std::array<const char*, 3>{"Anchor latitude", "Anchor longitude", "Anchor altitude"}
-                                 : std::array<const char*, 3>{"Anchor X", "Anchor Y", "Anchor Z"};
+  const std::array<const char*, 3> origin_labels{"Anchor latitude", "Anchor longitude", "Anchor altitude"};
+  const auto origin_axes = cartesianAxisNames(s.axes);
   for (size_t i = 0; i < 3; ++i) {
     const std::string base = "origin" + std::to_string(i + 1);
     wd.setVisible(base + "_label", custom_origin).setVisible(base + "_edit", custom_origin);
-    wd.setText(base + "_label", origin_labels[i]).setText(base + "_edit", s.origin[i]);
+    const std::string origin_label = wgs84 ? origin_labels[i] : "Anchor " + std::string(origin_axes[i]);
+    wd.setText(base + "_label", origin_label).setText(base + "_edit", s.origin[i]);
   }
 
   const bool stream = isStream(s.pos_fields[0].dataset);
