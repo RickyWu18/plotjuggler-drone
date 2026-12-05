@@ -192,8 +192,19 @@
         <item><widget class="QRadioButton" name="vehicle_axes_radio1"><property name="text"><string>FLU</string></property><attribute name="buttonGroup"><string>vehicle_axes_group</string></attribute></widget></item>
        </layout>
       </item>
-      <item row="1" column="0"><widget class="QLabel" name="name_label"><property name="text"><string>Trajectory name</string></property><property name="toolTip"><string>Also the name of the vehicle frame.</string></property></widget></item>
-      <item row="1" column="1"><widget class="QLineEdit" name="name_edit"/></item>
+      <item row="1" column="0"><widget class="QLabel" name="vehicle_model_label"><property name="text"><string>Model</string></property><property name="toolTip"><string>A vehicle drawn on the vehicle frame, written to _trajectory/&lt;name&gt;/model.</string></property></widget></item>
+      <item row="1" column="1">
+       <layout class="QHBoxLayout" name="vehicle_model_row">
+        <property name="spacing"><number>0</number></property>
+        <item><widget class="QRadioButton" name="vehicle_model_radio0"><property name="text"><string>None</string></property><attribute name="buttonGroup"><string>vehicle_model_group</string></attribute></widget></item>
+        <item><widget class="QRadioButton" name="vehicle_model_radio1"><property name="text"><string>Quadcopter</string></property><attribute name="buttonGroup"><string>vehicle_model_group</string></attribute></widget></item>
+        <item><widget class="QRadioButton" name="vehicle_model_radio2"><property name="text"><string>Fixed-wing</string></property><attribute name="buttonGroup"><string>vehicle_model_group</string></attribute></widget></item>
+       </layout>
+      </item>
+      <item row="2" column="0"><widget class="QLabel" name="model_size_label"><property name="text"><string>Model size (m)</string></property><property name="toolTip"><string>Quadcopter: motor-to-motor diagonal. Fixed-wing: wingspan.</string></property></widget></item>
+      <item row="2" column="1"><widget class="QLineEdit" name="model_size_edit"/></item>
+      <item row="3" column="0"><widget class="QLabel" name="name_label"><property name="text"><string>Trajectory name</string></property><property name="toolTip"><string>Also the name of the vehicle frame.</string></property></widget></item>
+      <item row="3" column="1"><widget class="QLineEdit" name="name_edit"/></item>
      </layout>
     </widget>
    </item>
@@ -224,6 +235,7 @@
   <buttongroup name="attitude_kind_group"/>
   <buttongroup name="angle_unit_group"/>
   <buttongroup name="vehicle_axes_group"/>
+  <buttongroup name="vehicle_model_group"/>
   <buttongroup name="origin_mode_group"/>
   <buttongroup name="anchor_geo_unit_group"/>
   <buttongroup name="anchor_length_unit_group"/>

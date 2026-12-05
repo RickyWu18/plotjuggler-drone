@@ -22,6 +22,11 @@ Toolbox that turns scalar position and attitude series into a trajectory for the
   apart from the input units. Its axes are the input axes.
 - **Standard 3D output:** each trajectory is written back to its source dataset as one topic,
   `_trajectory/<name>` (`FrameTransforms`, `<world>` -> `<name>`).
+- **Vehicle model:** optionally a quadcopter or a fixed-wing drawn on the vehicle frame, written to `_trajectory/<name>/model`
+  (`SceneEntities`). The size is in metres: the motor-to-motor diagonal (default 5) or the wingspan
+  (default 10); the default follows the model until you type a size. The left rotors
+  or wing are red, the right ones green; the rotor discs are translucent. The 3D layer's own **Opacity** setting
+  (0.6 by default) also applies: set it to 1 for an opaque body.
 - **Streaming:** on a streaming dataset, the trajectory grows as new data arrives.
 
 Needs PlotJuggler with SDK 0.38.0 or later.
@@ -35,7 +40,10 @@ Needs PlotJuggler with SDK 0.38.0 or later.
 4. Check the trajectory name. Dropping the X / Y series fills it with their topic name until you type another name.
    Keep the world name `world`, or enter another one.
 5. Click **Create trajectory**. The status line shows the number of poses and the world's anchor.
-6. In the 3D tab, drag `_trajectory/<name>` onto the view. Right-click the frame's axes to show a trail.
+6. In the 3D tab, drag `_trajectory/<name>` onto the view. Right-click the frame's axes to show a trail. With a
+   model, dragging `_trajectory/<name>/model` is enough: the 3D view reads every TF topic of the dataset, so the
+   model moves with `_trajectory/<name>` without that topic being dropped. Keep the TF topic: it is what moves the
+   model.
 
 To compare two flights or two sensors, create both trajectories with the same world name. The second one reuses the
 first one's anchor.

@@ -1,7 +1,7 @@
 # Everything but the host and dialog glue, so tests exercise it without a host. The geometry and the builder use no SDK
-# type; the settings, the world record and the catalog checks use SDK vocabulary only.
+# type; the settings, the vehicle model, the world record and the catalog checks use SDK vocabulary only.
 add_library(trajectory_creator_core STATIC
-  trajectory_math.cpp trajectory_builder.cpp trajectory_settings.cpp world_record.cpp catalog.cpp)
+  trajectory_math.cpp trajectory_builder.cpp trajectory_settings.cpp vehicle_model.cpp world_record.cpp catalog.cpp)
 set_target_properties(trajectory_creator_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_features(trajectory_creator_core PUBLIC cxx_std_20)
 target_compile_options(trajectory_creator_core PRIVATE ${PJ_WARNING_FLAGS})
@@ -26,7 +26,8 @@ pj_embed_file(toolbox_trajectory_creator
 )
 
 if(PJ_BUILD_TESTS)
-  add_executable(toolbox_trajectory_creator_test tests/trajectory_test.cpp tests/request_test.cpp)
+  add_executable(toolbox_trajectory_creator_test
+    tests/trajectory_test.cpp tests/request_test.cpp tests/vehicle_model_test.cpp)
   target_compile_options(toolbox_trajectory_creator_test PRIVATE ${PJ_WARNING_FLAGS})
   target_link_libraries(toolbox_trajectory_creator_test PRIVATE trajectory_creator_core GTest::gtest_main)
   add_test(NAME toolbox_trajectory_creator_test COMMAND toolbox_trajectory_creator_test)

@@ -55,7 +55,7 @@ constexpr const char* kConfig = R"({
   "origin_mode": 2, "origin": ["25.0", "121.5", "10"],
   "anchor_length_unit": 0, "anchor_length_scale": "1", "anchor_geo_unit": 1, "anchor_geo_scale": "1",
   "range": [1000, 10000], "time_style": 1,
-  "vehicle_axes": 1, "world_frame": "map", "world_select": "", "name": "flight1"
+  "vehicle_axes": 1, "vehicle_model": 2, "model_size": "2.5", "world_frame": "map", "world_select": "", "name": "flight1"
 })";
 
 TEST(TrajectoryPlugin, ConfigRoundTripsBeforeAnyDataIsLoaded) {
@@ -118,11 +118,28 @@ TEST(TrajectoryPlugin, DialogShowsSettingsAndDisablesCreateWithoutData) {
   EXPECT_EQ(data.at("length_unit_label").at("text"), "Altitude unit");
   EXPECT_EQ(data.at("att1_label").at("text"), "Roll");
   EXPECT_TRUE(data.at("origin1_edit").at("visible").get<bool>());
+  EXPECT_TRUE(data.at("vehicle_model_radio2").at("checked").get<bool>());
+  EXPECT_TRUE(data.at("model_size_edit").at("visible").get<bool>());
+  EXPECT_EQ(data.at("model_size_edit").at("text"), "2.5");
   EXPECT_EQ(data.at("pos1_edit").at("text"), "flight:gps/lat");
   EXPECT_TRUE(data.at("pos1_edit").at("drop_target").get<bool>());
   EXPECT_TRUE(data.at("att3_edit").at("visible").get<bool>());
   EXPECT_TRUE(data.at("att4_edit").at("drop_target").get<bool>());
   EXPECT_FALSE(data.at("att4_edit").at("visible").get<bool>());
+}
+
+TEST(TrajectoryPlugin, ModelSizeFollowsTheModelUntilTheUserTypesOne) {
+  auto fixture = makeFixture();
+  fixture.bind();
+  auto dialog = PJ::DialogHandle::fromBorrowed(fixture.handle.getDialog());
+  const auto size = [&]() { return nlohmann::json::parse(dialog.widget_data()).at("model_size_edit").at("text"); };
+  ASSERT_TRUE(dialog.sendEvent("vehicle_model_radio2", PJ::WidgetEventBuilder::toggled(true)));
+  EXPECT_EQ(size(), "10");
+  ASSERT_TRUE(dialog.sendEvent("vehicle_model_radio1", PJ::WidgetEventBuilder::toggled(true)));
+  EXPECT_EQ(size(), "5");
+  (void)dialog.sendEvent("model_size_edit", PJ::WidgetEventBuilder::textChanged("3"));
+  ASSERT_TRUE(dialog.sendEvent("vehicle_model_radio2", PJ::WidgetEventBuilder::toggled(true)));
+  EXPECT_EQ(size(), "3");
 }
 
 TEST(TrajectoryPlugin, DropOutsideTheCatalogLeavesTheFieldEmpty) {

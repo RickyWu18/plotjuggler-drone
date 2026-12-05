@@ -42,6 +42,12 @@ void setFieldEdit(PJ::WidgetData& wd, const std::string& name, const FieldRef& f
   wd.setDropTarget(name).setText(name, field.empty() ? "" : field.dataset + ":" + field.path);
 }
 
+std::string sizeText(double metres) {
+  char buf[32];
+  std::snprintf(buf, sizeof(buf), "%g", metres);
+  return buf;
+}
+
 std::string formatFixed(double value, int decimals) {
   char buf[64];
   std::snprintf(buf, sizeof(buf), "%.*f", decimals, value);
@@ -237,6 +243,9 @@ std::string TrajectoryDialog::widget_data() {
       .setText("time_end_label", end_text)
       .setText("time_note_label", note);
 
+  const bool model = s.vehicle_model != VehicleModel::kNone;
+  wd.setVisible("model_size_label", model).setVisible("model_size_edit", model);
+
   wd.setText("status_label", status_);
   return wd.toJson();
 }
@@ -248,9 +257,14 @@ bool TrajectoryDialog::onToggled(std::string_view name, bool checked) {
   for (const RadioSpec& radio : kRadios) {
     for (int i = 0; i < radio.count; ++i) {
       if (name == radioName(radio.name, i)) {
+        const std::string old_default = sizeText(defaultModelSize(settings_.vehicle_model));
         radio.set(settings_, i);
         if (radio.name == "attitude_kind") {
           inputsChanged();
+        }
+        // An untouched size follows the model's default; a size the user typed is kept.
+        if (radio.name == "vehicle_model" && settings_.model_size == old_default) {
+          settings_.model_size = sizeText(defaultModelSize(settings_.vehicle_model));
         }
         return true;
       }

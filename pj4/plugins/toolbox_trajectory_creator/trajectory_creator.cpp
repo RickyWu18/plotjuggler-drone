@@ -4,6 +4,7 @@
 #include <optional>
 #include <pj_base/builtin/frame_transforms_codec.hpp>
 #include <pj_base/builtin/plot_markers.hpp>
+#include <pj_base/builtin/scene_entities_codec.hpp>
 #include <pj_base/sdk/object_topic_metadata.hpp>
 #include <pj_base/sdk/toolbox_plugin_base.hpp>
 #include <pj_plugins/sdk/dialog_plugin_typed.hpp>
@@ -327,6 +328,27 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
     return written;
   }
 
+  /// Writes the vehicle model once, at the first sample: the entity never expires and follows the vehicle frame, so
+  /// one write covers the whole trajectory, a streaming one included.
+  PJ::Status publishModel(
+      PJ::DatasetId dataset, const std::string& topic, const traj::Settings& s, double size_m,
+      const std::string& vehicle_frame, int64_t ts_ns) {
+    auto& host = toolboxHost();
+    auto handle = host.registerObjectTopicOnDataset(dataset, topic, PJ::sdk::BuiltinObjectType::kSceneEntities);
+    if (!handle) {
+      return PJ::unexpected("cannot create topic '" + topic + "': " + handle.error());
+    }
+    created_.insert({dataset, topic});
+    PJ::sdk::SceneEntities batch;
+    batch.entities.push_back(traj::vehicleEntity(s.vehicle_model, size_m, s.vehicle_axes, vehicle_frame, ts_ns));
+    const std::vector<uint8_t> bytes = PJ::serializeSceneEntities(batch);
+    if (auto pushed = host.pushOwnedObject(*handle, ts_ns, PJ::Span<const uint8_t>(bytes.data(), bytes.size()));
+        !pushed) {
+      return PJ::unexpected("cannot write the model: " + pushed.error());
+    }
+    return PJ::okStatus();
+  }
+
   void create() {
     if (!toolboxHostBound() || !runtimeHostBound()) {
       return fail("host services are not bound");
@@ -347,6 +369,11 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
     if (!config) {
       return fail(config.error());
     }
+    const auto model_size = traj::modelSize(s);
+    if (!model_size) {
+      return fail(model_size.error());
+    }
+    const bool with_model = s.vehicle_model != traj::VehicleModel::kNone;
     if (const auto span = traj::sliderSpan(*inputs, s.attitude_kind); span && !stream) {
       traj::applyRange(s, *span, *config);
     }
@@ -359,7 +386,11 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
     }
 
     const std::string tf_name = "_trajectory/" + request->name;
+    const std::string model_name = tf_name + "/model";
     if (auto fresh = checkTopicIsNew(dataset.id, tf_name); !fresh) {
+      return fail(fresh.error());
+    }
+    if (auto fresh = checkTopicIsNew(dataset.id, model_name); with_model && !fresh) {
       return fail(fresh.error());
     }
 
@@ -391,14 +422,21 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
     if (!written) {
       return fail(written.error());
     }
+    if (with_model) {
+      const int64_t first_ns = built.samples.front().ts_ns;
+      if (auto drawn = publishModel(dataset.id, model_name, s, *model_size, request->name, first_ns); !drawn) {
+        return fail(drawn.error());
+      }
+    }
     ingest.release();
     runtimeHost().notifyDataChanged();
     if (stream) {
       live_.push_back(std::move(live));
     }
 
-    std::string message = "Created " + std::to_string(*written) + " poses '" + request->world + "' -> '" +
-                          request->name + "' in " + tf_name + " of '" + dataset.name + "'";
+    std::string message =
+        "Created " + std::to_string(*written) + " poses '" + request->world + "' -> '" + request->name + "' in " +
+        tf_name + (with_model ? " with a model in " + model_name : std::string()) + " of '" + dataset.name + "'";
     if (built.skipped != 0) {
       message += " (" + std::to_string(built.skipped) + " invalid quaternions skipped)";
     }

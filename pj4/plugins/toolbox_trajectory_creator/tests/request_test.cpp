@@ -119,6 +119,19 @@ TEST(Settings, AnchorUnitFactorIsCheckedOnlyForACustomOrigin) {
   EXPECT_FALSE(configFrom(s));
 }
 
+TEST(Settings, ModelSizeIsCheckedOnlyWithAModel) {
+  Settings s;
+  s.model_size = "abc";
+  EXPECT_TRUE(modelSize(s));
+  s.vehicle_model = VehicleModel::kFixedWing;
+  EXPECT_FALSE(modelSize(s));
+  s.model_size = "0";
+  EXPECT_FALSE(modelSize(s));
+  s.model_size = "2.5";
+  ASSERT_TRUE(modelSize(s));
+  EXPECT_DOUBLE_EQ(*modelSize(s), 2.5);
+}
+
 TEST(Settings, SaveAndLoadRoundTrip) {
   Settings s = cartesian("flight");
   s.attitude_kind = AttitudeKind::kRpy;

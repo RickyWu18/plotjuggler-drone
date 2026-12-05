@@ -9,6 +9,10 @@
   (latitude and longitude) must come from the same topic. Choices with a few options use segmented selectors.
 - The trajectory name (also the TF frame) is filled with the X / Y topic name when the series is dropped, until the
   user types another name.
+- Vehicle model: none, quadcopter or fixed-wing, built from scene primitives at a size in metres and written once to
+  `_trajectory/<name>/model` (`kSceneEntities`), locked to the vehicle frame and drawn in the chosen vehicle axes. Left
+  rotors / wing red, right green; opaque body, translucent rotor discs; default size 5 m (quadcopter) or 10 m (fixed-wing),
+  kept when the user typed one.
 - Time range: a two-handle slider over the time where every input series has data; the start and end are shown as seconds or as a clock.
 - World list: pick a new world (name field) or an existing world of the dataset (shows its coordinate type and
   anchor).

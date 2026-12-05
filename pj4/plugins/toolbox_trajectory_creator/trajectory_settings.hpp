@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "trajectory_builder.hpp"
+#include "vehicle_model.hpp"
 
 // What the user chooses in the panel, how it is saved, and the builder Config it stands for.
 
@@ -70,6 +71,8 @@ struct Settings {
   int range_upper = kSliderSteps;
   TimeStyle time_style = TimeStyle::kSeconds;
   VehicleFrame vehicle_axes = VehicleFrame::kFrd;
+  VehicleModel vehicle_model = VehicleModel::kNone;
+  std::string model_size = "5";       // metres, as typed
   std::string world_frame = "world";  // name of a new world
   std::string world_select;           // an existing world of the dataset; empty = a new world
   std::string name;                   // also the vehicle frame
@@ -99,8 +102,8 @@ struct TextSpec {
   std::string Settings::* field;
 };
 
-extern const std::array<RadioSpec, 11> kRadios;
-extern const std::array<TextSpec, 7> kTexts;
+extern const std::array<RadioSpec, 12> kRadios;
+extern const std::array<TextSpec, 8> kTexts;
 
 std::string saveSettings(const Settings& settings);
 /// nullopt for anything but a JSON object with the saved shape. Missing keys keep their defaults.
@@ -108,6 +111,9 @@ std::optional<Settings> loadSettings(std::string_view json);
 
 /// The builder's configuration for these settings, without a time range. Errors name what the user must fix.
 PJ::Expected<Config> configFrom(const Settings& settings);
+
+/// The vehicle model's size in metres: a finite number above zero. Not checked without a model.
+PJ::Expected<double> modelSize(const Settings& settings);
 
 using TimeSpan = std::pair<int64_t, int64_t>;
 

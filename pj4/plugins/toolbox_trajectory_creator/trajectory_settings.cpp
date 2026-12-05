@@ -60,7 +60,7 @@ PJ::Expected<double> factor(Unit unit, const std::string& typed, bool used, std:
 
 }  // namespace
 
-const std::array<RadioSpec, 11> kRadios{
+const std::array<RadioSpec, 12> kRadios{
     radioFor<&Settings::position_kind, 2>("position_kind"),
     radioFor<&Settings::axes, 2>("axes"),
     radioFor<&Settings::length_unit, 5>("length_unit"),
@@ -72,9 +72,10 @@ const std::array<RadioSpec, 11> kRadios{
     radioFor<&Settings::anchor_length_unit, 5>("anchor_length_unit"),
     radioFor<&Settings::anchor_geo_unit, 4>("anchor_geo_unit"),
     radioFor<&Settings::time_style, 2>("time_style"),
+    radioFor<&Settings::vehicle_model, 3>("vehicle_model"),
 };
 
-const std::array<TextSpec, 7> kTexts{{
+const std::array<TextSpec, 8> kTexts{{
     {"world_frame_edit", "world_frame", &Settings::world_frame},
     {"name_edit", "name", &Settings::name},
     {"length_scale_edit", "length_scale", &Settings::length_scale},
@@ -82,6 +83,7 @@ const std::array<TextSpec, 7> kTexts{{
     {"angle_scale_edit", "angle_scale", &Settings::angle_scale},
     {"anchor_length_scale_edit", "anchor_length_scale", &Settings::anchor_length_scale},
     {"anchor_geo_scale_edit", "anchor_geo_scale", &Settings::anchor_geo_scale},
+    {"model_size_edit", "model_size", &Settings::model_size},
 }};
 
 double presetScale(LengthUnit unit) {
@@ -212,6 +214,17 @@ PJ::Expected<Config> configFrom(const Settings& s) {
     }
   }
   return c;
+}
+
+PJ::Expected<double> modelSize(const Settings& s) {
+  if (s.vehicle_model == VehicleModel::kNone) {
+    return 1.0;
+  }
+  const auto v = parseFinite(s.model_size);
+  if (!v || *v <= 0.0) {
+    return PJ::unexpected("the model size must be a number of metres above zero");
+  }
+  return *v;
 }
 
 std::optional<TimeSpan> sliderSpan(const Inputs& inputs, AttitudeKind kind) {
