@@ -41,8 +41,8 @@ struct Config {
   AttitudeKind attitude_kind = AttitudeKind::kNone;
   /// How a new world's anchor is chosen; ignored when `anchor` is set.
   OriginMode origin_mode = OriginMode::kAuto;
-  /// Cartesian: x/y/z in `axes` and `metres_per_unit`. WGS84: latitude and longitude in degrees and altitude in
-  /// metres, whatever the input units.
+  /// The custom origin in the form of Result::anchor: NED metres for Cartesian input, latitude/longitude (deg) and
+  /// altitude (m) for WGS84, whatever the input axes and units.
   Vec3 custom_origin;
   /// The anchor of an existing world, in the form of Result::anchor.
   std::optional<Vec3> anchor;

@@ -62,5 +62,5 @@ Within one kind, inputs can differ. A Cartesian world accepts NED and ENU trajec
   example GPS altitude and barometric altitude, the tracks are offset in height. That offset is in the data, not a
   bug.
 - **Names.** A trajectory name is also a frame name, so it cannot be the same as a world name.
-- **The anchor travels with the data.** It is saved on the trajectory's `tf` topic, not in the layout. Trajectories
+- **The anchor travels with the data.** It is saved on the trajectory's topic, not in the layout. Trajectories
   made by older versions of this toolbox carry no anchor and do not count as part of a world.

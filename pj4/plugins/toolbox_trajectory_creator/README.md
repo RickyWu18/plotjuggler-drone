@@ -18,9 +18,10 @@ Toolbox that turns scalar position and attitude series into a trajectory for the
   range.
 - **Worlds with shared anchors:** trajectories in the same world share one origin, so they line up in the 3D view. A
   dataset can have several worlds. See [docs/worlds.md](docs/worlds.md).
-- **Standard 3D output:** each trajectory is written back to its source dataset as two topics.
-  - `_trajectory/<name>/tf` (`FrameTransforms`, `<world>` -> `<name>`).
-  - `_trajectory/<name>/pose` (`PosesInFrame`, in `<world>`).
+- **Custom anchor units:** a custom anchor is typed in its own units (length; latitude / longitude for WGS84), set
+  apart from the input units. Its axes are the input axes.
+- **Standard 3D output:** each trajectory is written back to its source dataset as one topic,
+  `_trajectory/<name>` (`FrameTransforms`, `<world>` -> `<name>`).
 - **Streaming:** on a streaming dataset, the trajectory grows as new data arrives.
 
 Needs PlotJuggler with SDK 0.38.0 or later.
@@ -31,11 +32,10 @@ Needs PlotJuggler with SDK 0.38.0 or later.
 2. Choose the position coordinates. Drag a series onto each of the X, Y and Z fields (latitude, longitude and altitude
    for WGS84). X and Y must come from the same topic.
 3. Optional: choose an attitude mode and drag its series onto the attitude fields.
-4. Enter a trajectory name. Keep the world name `world`, or enter another one.
+4. Check the trajectory name. Dropping the X / Y series fills it with their topic name until you type another name.
+   Keep the world name `world`, or enter another one.
 5. Click **Create trajectory**. The status line shows the number of poses and the world's anchor.
-6. In the 3D tab, drag `_trajectory/<name>/tf` or `_trajectory/<name>/pose` onto the view.
-   - TF: right-click the frame's axes to show a trail.
-   - Pose: enable the trail in the layer settings.
+6. In the 3D tab, drag `_trajectory/<name>` onto the view. Right-click the frame's axes to show a trail.
 
 To compare two flights or two sensors, create both trajectories with the same world name. The second one reuses the
 first one's anchor.

@@ -60,20 +60,28 @@ PJ::Expected<double> factor(Unit unit, const std::string& typed, bool used, std:
 
 }  // namespace
 
-const std::array<RadioSpec, 9> kRadios{
-    radioFor<&Settings::position_kind, 2>("position_kind"), radioFor<&Settings::axes, 2>("axes"),
-    radioFor<&Settings::length_unit, 5>("length_unit"),     radioFor<&Settings::geo_unit, 4>("geo_unit"),
-    radioFor<&Settings::attitude_kind, 4>("attitude_kind"), radioFor<&Settings::angle_unit, 3>("angle_unit"),
-    radioFor<&Settings::vehicle_axes, 2>("vehicle_axes"),   radioFor<&Settings::origin_mode, 3>("origin_mode"),
+const std::array<RadioSpec, 11> kRadios{
+    radioFor<&Settings::position_kind, 2>("position_kind"),
+    radioFor<&Settings::axes, 2>("axes"),
+    radioFor<&Settings::length_unit, 5>("length_unit"),
+    radioFor<&Settings::geo_unit, 4>("geo_unit"),
+    radioFor<&Settings::attitude_kind, 4>("attitude_kind"),
+    radioFor<&Settings::angle_unit, 3>("angle_unit"),
+    radioFor<&Settings::vehicle_axes, 2>("vehicle_axes"),
+    radioFor<&Settings::origin_mode, 3>("origin_mode"),
+    radioFor<&Settings::anchor_length_unit, 5>("anchor_length_unit"),
+    radioFor<&Settings::anchor_geo_unit, 4>("anchor_geo_unit"),
     radioFor<&Settings::time_style, 2>("time_style"),
 };
 
-const std::array<TextSpec, 5> kTexts{{
+const std::array<TextSpec, 7> kTexts{{
     {"world_frame_edit", "world_frame", &Settings::world_frame},
     {"name_edit", "name", &Settings::name},
     {"length_scale_edit", "length_scale", &Settings::length_scale},
     {"geo_scale_edit", "geo_scale", &Settings::geo_scale},
     {"angle_scale_edit", "angle_scale", &Settings::angle_scale},
+    {"anchor_length_scale_edit", "anchor_length_scale", &Settings::anchor_length_scale},
+    {"anchor_geo_scale_edit", "anchor_geo_scale", &Settings::anchor_geo_scale},
 }};
 
 double presetScale(LengthUnit unit) {
@@ -177,6 +185,14 @@ PJ::Expected<Config> configFrom(const Settings& s) {
   c.radians_per_unit = *radians;
 
   if (c.origin_mode == OriginMode::kCustom) {
+    const auto anchor_metres = factor(s.anchor_length_unit, s.anchor_length_scale, true, "anchor length");
+    if (!anchor_metres) {
+      return PJ::unexpected(anchor_metres.error());
+    }
+    const auto anchor_degrees = factor(s.anchor_geo_unit, s.anchor_geo_scale, s.wgs84(), "anchor latitude / longitude");
+    if (!anchor_degrees) {
+      return PJ::unexpected(anchor_degrees.error());
+    }
     std::array<double, 3> o{};
     for (size_t i = 0; i < o.size(); ++i) {
       const auto v = parseFinite(s.origin[i]);
@@ -185,10 +201,15 @@ PJ::Expected<Config> configFrom(const Settings& s) {
       }
       o[i] = *v;
     }
-    if (s.wgs84() && (std::abs(o[0]) > 90.0 || std::abs(o[1]) > 180.0)) {
-      return PJ::unexpected("the custom origin needs a latitude in [-90, 90] and a longitude in [-180, 180]");
+    if (s.wgs84()) {
+      c.custom_origin = {o[0] * *anchor_degrees, o[1] * *anchor_degrees, o[2] * *anchor_metres};
+      if (std::abs(c.custom_origin.x) > 90.0 || std::abs(c.custom_origin.y) > 180.0) {
+        return PJ::unexpected("the custom origin needs a latitude in [-90, 90] and a longitude in [-180, 180] degrees");
+      }
+    } else {
+      const Vec3 typed = *anchor_metres * Vec3{o[0], o[1], o[2]};
+      c.custom_origin = s.axes == WorldAxes::kEnu ? swapNedEnu(typed) : typed;
     }
-    c.custom_origin = {o[0], o[1], o[2]};
   }
   return c;
 }

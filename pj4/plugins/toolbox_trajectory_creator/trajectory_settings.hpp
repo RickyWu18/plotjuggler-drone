@@ -57,7 +57,14 @@ struct Settings {
   std::string angle_scale = "1";
   std::string geo_scale = "1";
   OriginMode origin_mode = OriginMode::kAuto;
+  /// The custom origin, as typed: x/y/z in the input axes, or latitude/longitude/altitude.
   std::array<std::string, 3> origin;
+  /// Units of the custom origin, independent of the input units: its Cartesian unit or WGS84 altitude unit, and its
+  /// WGS84 latitude/longitude unit.
+  LengthUnit anchor_length_unit = LengthUnit::kMetre;
+  GeoUnit anchor_geo_unit = GeoUnit::kDegree;
+  std::string anchor_length_scale = "1";
+  std::string anchor_geo_scale = "1";
   /// Time range handles, in 0..kSliderSteps of the span where every input series has data.
   int range_lower = 0;
   int range_upper = kSliderSteps;
@@ -92,8 +99,8 @@ struct TextSpec {
   std::string Settings::* field;
 };
 
-extern const std::array<RadioSpec, 9> kRadios;
-extern const std::array<TextSpec, 5> kTexts;
+extern const std::array<RadioSpec, 11> kRadios;
+extern const std::array<TextSpec, 7> kTexts;
 
 std::string saveSettings(const Settings& settings);
 /// nullopt for anything but a JSON object with the saved shape. Missing keys keep their defaults.

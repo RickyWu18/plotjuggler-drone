@@ -3,16 +3,17 @@
 ## [Unreleased]
 
 ### Added
-- First version, following `docs/trajectory_toolbox_design.md`: builds `_trajectory/<name>/tf`
-  (`kFrameTransforms`, `<world>` -> `<name>`) and `.../pose` (`kPosesInFrame`) on the source dataset from scalar
-  series.
+- First version, following `docs/trajectory_toolbox_design.md`: builds `_trajectory/<name>` (`kFrameTransforms`,
+  `<world>` -> `<name>`) on the source dataset from scalar series.
 - Input series are dragged from the curve list onto a field, or several at once to fill the fields in order. x and y
   (latitude and longitude) must come from the same topic. Choices with a few options use segmented selectors.
+- The trajectory name (also the TF frame) is filled with the X / Y topic name when the series is dropped, until the
+  user types another name.
 - Time range: a two-handle slider over the time where every input series has data; the start and end are shown as seconds or as a clock.
 - World list: pick a new world (name field) or an existing world of the dataset (shows its coordinate type and
   anchor).
 - Worlds: each world in a dataset has one anchor, set by its first trajectory and reused by the others; stored in the
-  `tf` topic metadata. Needs a host with SDK 0.38.0 (object topics in the catalog).
+  trajectory topic metadata. Needs a host with SDK 0.38.0 (object topics in the catalog).
 - Position: Cartesian (NED or ENU; mm, cm, m or ft) or WGS84 latitude / longitude / altitude.
 - Attitude (reference NED, body FRD): none, heading, roll / pitch / yaw (3-2-1) or a quaternion (`w,x,y,z`), in
   degrees (default) or radians.
@@ -22,5 +23,6 @@
   one-second poll extends the trajectory, because the host does not call `onDataChanged()`.
 - Units: every unit selector ends with Custom, and the box beside it shows the factor (metres, radians or degrees per
   unit; editable under Custom). WGS84 gets a latitude / longitude unit (deg, degE7, rad) and uses the length unit for
-  the altitude (for example mm for MAVLink `GLOBAL_POSITION_INT/alt`). The anchor of a WGS84 world stays in degrees
-  and metres.
+  the altitude (for example mm for MAVLink `GLOBAL_POSITION_INT/alt`). A custom anchor has its own units, independent
+  of the input units: a length unit (Cartesian, or WGS84 altitude) and a latitude / longitude unit (WGS84); both
+  default to m and deg. A Cartesian custom anchor uses the input axes.

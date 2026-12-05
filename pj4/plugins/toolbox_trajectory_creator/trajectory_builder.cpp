@@ -252,8 +252,7 @@ Result buildTrajectory(const Config& config, const Inputs& in) {
         break;
       }
       case OriginMode::kCustom:
-        // A WGS84 custom origin is typed in degrees and metres, whatever the input units.
-        result.anchor = wgs84 ? config.custom_origin : toAnchorForm(config, config.custom_origin);
+        result.anchor = config.custom_origin;
         break;
     }
   }

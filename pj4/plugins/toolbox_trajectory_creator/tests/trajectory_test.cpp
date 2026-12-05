@@ -113,12 +113,12 @@ TEST(Trajectory, ExistingWgs84AnchorReplacesTheOriginMode) {
   expectNear(r.samples[0].position, {0, 0, 10}, 1e-6);
 }
 
-TEST(Trajectory, CustomOriginUsesTheInputAxesAndUnit) {
+TEST(Trajectory, CustomOriginIsInAnchorFormWhateverTheInputAxesAndUnit) {
   Config c;
   c.axes = WorldAxes::kEnu;
   c.metres_per_unit = 1e-3;
   c.origin_mode = OriginMode::kCustom;
-  c.custom_origin = {1000, 0, 0};  // 1 m east
+  c.custom_origin = {0, 1, 0};  // NED metres: 1 m east
   const Result r = buildTrajectory(c, positions({3000, 3000}, {0, 0}, {0, 0}));
   ASSERT_TRUE(r.error.empty()) << r.error;
   expectNear(r.samples[0].position, {2, 0, 0});

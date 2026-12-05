@@ -77,6 +77,48 @@ TEST(Settings, CustomOriginNeedsThreeNumbersInRange) {
   EXPECT_EQ(c->custom_origin, (Vec3{25.0, 121.5, 10.0}));
 }
 
+TEST(Settings, CartesianCustomOriginUsesTheAnchorUnitAndTheInputAxes) {
+  Settings s;
+  s.axes = WorldAxes::kEnu;
+  s.length_unit = LengthUnit::kCentimetre;  // the input unit does not apply to the anchor
+  s.origin_mode = OriginMode::kCustom;
+  s.anchor_length_unit = LengthUnit::kMillimetre;
+  s.origin = {"1000", "2000", "3000"};  // ENU
+  const auto c = configFrom(s);
+  ASSERT_TRUE(c) << c.error();
+  // NED metres
+  EXPECT_NEAR(c->custom_origin.x, 2.0, 1e-12);
+  EXPECT_NEAR(c->custom_origin.y, 1.0, 1e-12);
+  EXPECT_NEAR(c->custom_origin.z, -3.0, 1e-12);
+}
+
+TEST(Settings, Wgs84CustomOriginUsesTheAnchorUnits) {
+  Settings s;
+  s.position_kind = PositionKind::kWgs84;
+  s.origin_mode = OriginMode::kCustom;
+  s.anchor_geo_unit = GeoUnit::kDegE7;
+  s.anchor_length_unit = LengthUnit::kCustom;
+  s.anchor_length_scale = "0.5";
+  s.origin = {"250000000", "1215000000", "20"};
+  const auto c = configFrom(s);
+  ASSERT_TRUE(c) << c.error();
+  EXPECT_NEAR(c->custom_origin.x, 25.0, 1e-9);
+  EXPECT_NEAR(c->custom_origin.y, 121.5, 1e-9);
+  EXPECT_DOUBLE_EQ(c->custom_origin.z, 10.0);
+  s.anchor_geo_unit = GeoUnit::kDegree;  // 2.5e8 degrees: out of range once converted
+  EXPECT_FALSE(configFrom(s));
+}
+
+TEST(Settings, AnchorUnitFactorIsCheckedOnlyForACustomOrigin) {
+  Settings s;
+  s.anchor_length_unit = LengthUnit::kCustom;
+  s.anchor_length_scale = "abc";
+  EXPECT_TRUE(configFrom(s));
+  s.origin_mode = OriginMode::kCustom;
+  s.origin = {"1", "2", "3"};
+  EXPECT_FALSE(configFrom(s));
+}
+
 TEST(Settings, SaveAndLoadRoundTrip) {
   Settings s = cartesian("flight");
   s.attitude_kind = AttitudeKind::kRpy;

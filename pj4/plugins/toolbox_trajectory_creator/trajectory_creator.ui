@@ -100,14 +100,14 @@
    <item>
     <widget class="QGroupBox" name="originGroup">
      <property name="title"><string>World (root frame, ENU)</string></property>
-     <layout class="QGridLayout" name="originGrid">
+     <layout class="QGridLayout" name="originGrid" columnstretch="0,1,0">
       <item row="0" column="0"><widget class="QLabel" name="world_label"><property name="text"><string>World</string></property></widget></item>
-      <item row="0" column="1"><widget class="QComboBox" name="world_combo"/></item>
+      <item row="0" column="1" colspan="2"><widget class="QComboBox" name="world_combo"/></item>
       <item row="1" column="0"><widget class="QLabel" name="world_frame_label"><property name="text"><string>World name</string></property></widget></item>
-      <item row="1" column="1"><widget class="QLineEdit" name="world_frame_edit"/></item>
-      <item row="2" column="0" colspan="2"><widget class="QLabel" name="anchor_label"><property name="wordWrap"><bool>true</bool></property><property name="text"><string/></property></widget></item>
+      <item row="1" column="1" colspan="2"><widget class="QLineEdit" name="world_frame_edit"/></item>
+      <item row="2" column="0" colspan="3"><widget class="QLabel" name="anchor_label"><property name="wordWrap"><bool>true</bool></property><property name="text"><string/></property></widget></item>
       <item row="3" column="0"><widget class="QLabel" name="origin_mode_label"><property name="text"><string>Anchor</string></property><property name="toolTip"><string>None: no anchor. Auto: the first position sample. Custom: a position you enter.</string></property></widget></item>
-      <item row="3" column="1">
+      <item row="3" column="1" colspan="2">
        <layout class="QHBoxLayout" name="origin_mode_row">
         <property name="spacing"><number>0</number></property>
         <item><widget class="QRadioButton" name="origin_mode_radio0"><property name="text"><string>None</string></property><attribute name="buttonGroup"><string>origin_mode_group</string></attribute></widget></item>
@@ -115,12 +115,35 @@
         <item><widget class="QRadioButton" name="origin_mode_radio2"><property name="text"><string>Custom</string></property><attribute name="buttonGroup"><string>origin_mode_group</string></attribute></widget></item>
        </layout>
       </item>
-      <item row="4" column="0"><widget class="QLabel" name="origin1_label"><property name="toolTip"><string>Reference position of the world, in the axes and unit chosen under Input: position.</string></property><property name="text"><string>X</string></property></widget></item>
-      <item row="4" column="1"><widget class="QLineEdit" name="origin1_edit"/></item>
-      <item row="5" column="0"><widget class="QLabel" name="origin2_label"><property name="toolTip"><string>Reference position of the world, in the axes and unit chosen under Input: position.</string></property><property name="text"><string>Y</string></property></widget></item>
-      <item row="5" column="1"><widget class="QLineEdit" name="origin2_edit"/></item>
-      <item row="6" column="0"><widget class="QLabel" name="origin3_label"><property name="toolTip"><string>Reference position of the world, in the axes and unit chosen under Input: position.</string></property><property name="text"><string>Z</string></property></widget></item>
-      <item row="6" column="1"><widget class="QLineEdit" name="origin3_edit"/></item>
+      <item row="4" column="0"><widget class="QLabel" name="origin1_label"><property name="toolTip"><string>Reference position of the world, in the axes chosen under Input: position and the anchor units below.</string></property><property name="text"><string>X</string></property></widget></item>
+      <item row="4" column="1" colspan="2"><widget class="QLineEdit" name="origin1_edit"/></item>
+      <item row="5" column="0"><widget class="QLabel" name="origin2_label"><property name="toolTip"><string>Reference position of the world, in the axes chosen under Input: position and the anchor units below.</string></property><property name="text"><string>Y</string></property></widget></item>
+      <item row="5" column="1" colspan="2"><widget class="QLineEdit" name="origin2_edit"/></item>
+      <item row="6" column="0"><widget class="QLabel" name="origin3_label"><property name="toolTip"><string>Reference position of the world, in the axes chosen under Input: position and the anchor units below.</string></property><property name="text"><string>Z</string></property></widget></item>
+      <item row="6" column="1" colspan="2"><widget class="QLineEdit" name="origin3_edit"/></item>
+      <item row="7" column="0"><widget class="QLabel" name="anchor_geo_unit_label"><property name="text"><string>Lat/lon unit</string></property><property name="toolTip"><string>Unit of the anchor latitude and longitude. The box shows degrees per unit; under Custom, enter it.</string></property></widget></item>
+      <item row="7" column="1">
+       <layout class="QHBoxLayout" name="anchor_geo_unit_row">
+        <property name="spacing"><number>0</number></property>
+        <item><widget class="QRadioButton" name="anchor_geo_unit_radio0"><property name="text"><string>deg</string></property><attribute name="buttonGroup"><string>anchor_geo_unit_group</string></attribute></widget></item>
+        <item><widget class="QRadioButton" name="anchor_geo_unit_radio1"><property name="text"><string>degE7</string></property><property name="toolTip"><string>Degrees x 1e7</string></property><attribute name="buttonGroup"><string>anchor_geo_unit_group</string></attribute></widget></item>
+        <item><widget class="QRadioButton" name="anchor_geo_unit_radio2"><property name="text"><string>rad</string></property><attribute name="buttonGroup"><string>anchor_geo_unit_group</string></attribute></widget></item>
+        <item><widget class="QRadioButton" name="anchor_geo_unit_radio3"><property name="text"><string>Custom</string></property><attribute name="buttonGroup"><string>anchor_geo_unit_group</string></attribute></widget></item>
+       </layout>
+      </item>
+      <item row="7" column="2"><widget class="QLineEdit" name="anchor_geo_scale_edit"><property name="maximumSize"><size><width>110</width><height>16777215</height></size></property><property name="toolTip"><string>Degrees per unit</string></property></widget></item>
+      <item row="8" column="0"><widget class="QLabel" name="anchor_length_unit_label"><property name="text"><string>Unit</string></property><property name="toolTip"><string>Unit of the anchor position (or altitude). The box shows metres per unit; under Custom, enter it.</string></property></widget></item>
+      <item row="8" column="1">
+       <layout class="QHBoxLayout" name="anchor_length_unit_row">
+        <property name="spacing"><number>0</number></property>
+        <item><widget class="QRadioButton" name="anchor_length_unit_radio0"><property name="text"><string>mm</string></property><attribute name="buttonGroup"><string>anchor_length_unit_group</string></attribute></widget></item>
+        <item><widget class="QRadioButton" name="anchor_length_unit_radio1"><property name="text"><string>cm</string></property><attribute name="buttonGroup"><string>anchor_length_unit_group</string></attribute></widget></item>
+        <item><widget class="QRadioButton" name="anchor_length_unit_radio2"><property name="text"><string>m</string></property><attribute name="buttonGroup"><string>anchor_length_unit_group</string></attribute></widget></item>
+        <item><widget class="QRadioButton" name="anchor_length_unit_radio3"><property name="text"><string>ft</string></property><attribute name="buttonGroup"><string>anchor_length_unit_group</string></attribute></widget></item>
+        <item><widget class="QRadioButton" name="anchor_length_unit_radio4"><property name="text"><string>Custom</string></property><attribute name="buttonGroup"><string>anchor_length_unit_group</string></attribute></widget></item>
+       </layout>
+      </item>
+      <item row="8" column="2"><widget class="QLineEdit" name="anchor_length_scale_edit"><property name="maximumSize"><size><width>110</width><height>16777215</height></size></property><property name="toolTip"><string>Metres per unit</string></property></widget></item>
      </layout>
     </widget>
    </item>
@@ -202,6 +225,8 @@
   <buttongroup name="angle_unit_group"/>
   <buttongroup name="vehicle_axes_group"/>
   <buttongroup name="origin_mode_group"/>
+  <buttongroup name="anchor_geo_unit_group"/>
+  <buttongroup name="anchor_length_unit_group"/>
   <buttongroup name="time_style_group"/>
  </buttongroups>
 </ui>

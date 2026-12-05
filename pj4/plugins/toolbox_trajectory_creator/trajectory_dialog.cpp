@@ -100,6 +100,14 @@ std::array<std::string, kAttitudeFields> attitudeLabels(AttitudeKind kind) {
   return {};
 }
 
+/// The topic of the X (latitude) series; empty while it is not set or not in the catalog.
+std::string xTopic(const Settings& s, const Catalog& catalog) {
+  const FieldRef& x = s.pos_fields[0];
+  const DatasetFields* dataset = datasetNamed(catalog, x.dataset);
+  const NumericField* field = dataset == nullptr ? nullptr : dataset->field(x.path);
+  return field == nullptr ? std::string() : field->topic;
+}
+
 std::string anchorText(const WorldAnchor& anchor) {
   const Vec3& p = anchor.point;
   return anchor.wgs84 ? "Coordinates: WGS84\nPosition: latitude " + formatFixed(p.x, 8) + ", longitude " +
@@ -179,9 +187,18 @@ std::string TrajectoryDialog::widget_data() {
     wd.setText("anchor_label", anchorText(*existing));
   }
   const bool custom_origin = new_world && s.origin_mode == OriginMode::kCustom;
-  const auto origin_labels =
-      wgs84 ? std::array<const char*, 3>{"Anchor latitude (deg)", "Anchor longitude (deg)", "Anchor altitude (m)"}
-            : std::array<const char*, 3>{"Anchor X", "Anchor Y", "Anchor Z"};
+  setRadioVisible(wd, "anchor_length_unit", custom_origin);
+  setRadioVisible(wd, "anchor_geo_unit", custom_origin && wgs84);
+  wd.setText("anchor_length_unit_label", wgs84 ? "Altitude unit" : "Unit");
+  setScaleEdit(
+      wd, "anchor_length", custom_origin, s.anchor_length_unit == LengthUnit::kCustom,
+      presetScale(s.anchor_length_unit), s.anchor_length_scale);
+  setScaleEdit(
+      wd, "anchor_geo", custom_origin && wgs84, s.anchor_geo_unit == GeoUnit::kCustom, presetScale(s.anchor_geo_unit),
+      s.anchor_geo_scale);
+  const auto origin_labels = wgs84
+                                 ? std::array<const char*, 3>{"Anchor latitude", "Anchor longitude", "Anchor altitude"}
+                                 : std::array<const char*, 3>{"Anchor X", "Anchor Y", "Anchor Z"};
   for (size_t i = 0; i < 3; ++i) {
     const std::string base = "origin" + std::to_string(i + 1);
     wd.setVisible(base + "_label", custom_origin).setVisible(base + "_edit", custom_origin);
@@ -293,6 +310,8 @@ bool TrajectoryDialog::onDroppedItems(std::string_view name, const std::vector<D
     }
     refs.push_back({dataset->name, item.name});
   }
+  // The trajectory name follows the X/Y topic until the user types another one.
+  const std::string old_topic = xTopic(settings_, catalog_);
   if (refs.size() == 1) {
     size_t slot = target->index;
     if (target->on_group) {
@@ -303,6 +322,10 @@ bool TrajectoryDialog::onDroppedItems(std::string_view name, const std::vector<D
     target->fields[slot] = std::move(refs.front());
   } else {
     std::move(refs.begin(), refs.end(), target->fields);
+  }
+  const std::string new_topic = xTopic(settings_, catalog_);
+  if (!new_topic.empty() && (settings_.name.empty() || settings_.name == old_topic)) {
+    settings_.name = new_topic;
   }
   status_.clear();
   inputsChanged();

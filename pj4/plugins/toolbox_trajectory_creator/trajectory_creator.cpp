@@ -4,7 +4,6 @@
 #include <optional>
 #include <pj_base/builtin/frame_transforms_codec.hpp>
 #include <pj_base/builtin/plot_markers.hpp>
-#include <pj_base/builtin/poses_in_frame_codec.hpp>
 #include <pj_base/sdk/object_topic_metadata.hpp>
 #include <pj_base/sdk/toolbox_plugin_base.hpp>
 #include <pj_plugins/sdk/dialog_plugin_typed.hpp>
@@ -121,7 +120,6 @@ struct LiveTrajectory {
   traj::Selection selection;
   traj::Config config;
   PJ::sdk::ObjectTopicHandle tf_topic{};
-  PJ::sdk::ObjectTopicHandle pose_topic{};
   std::string world_frame;
   std::string vehicle_frame;
   int64_t last_ts_ns = 0;
@@ -302,7 +300,7 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
     return PJ::okStatus();
   }
 
-  /// Writes the samples after `after_ns` to both topics. Returns how many were written.
+  /// Writes the samples after `after_ns` to the TF topic. Returns how many were written.
   PJ::Expected<size_t> publish(
       const LiveTrajectory& live, const std::vector<traj::Sample>& samples, std::optional<int64_t> after_ns) {
     auto& host = toolboxHost();
@@ -323,19 +321,6 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
               live.tf_topic, sample.ts_ns, PJ::Span<const uint8_t>(tf_bytes.data(), tf_bytes.size()));
           !pushed) {
         return PJ::unexpected("cannot write TF: " + pushed.error());
-      }
-
-      PJ::sdk::PosesInFrame poses;
-      poses.timestamp_ns = sample.ts_ns;
-      poses.frame_id = live.world_frame;
-      PJ::sdk::Pose& pose = poses.poses.emplace_back();
-      pose.position = {sample.position.x, sample.position.y, sample.position.z};
-      pose.orientation = {sample.orientation.x, sample.orientation.y, sample.orientation.z, sample.orientation.w};
-      const std::vector<uint8_t> pose_bytes = PJ::serializePosesInFrame(poses);
-      if (auto pushed = host.pushOwnedObject(
-              live.pose_topic, sample.ts_ns, PJ::Span<const uint8_t>(pose_bytes.data(), pose_bytes.size()));
-          !pushed) {
-        return PJ::unexpected("cannot write pose: " + pushed.error());
       }
       ++written;
     }
@@ -373,13 +358,9 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
       return fail(built.error);
     }
 
-    const std::string topic_base = "_trajectory/" + request->name + "/";
-    const std::string tf_name = topic_base + "tf";
-    const std::string pose_name = topic_base + "pose";
-    for (const std::string* name : {&tf_name, &pose_name}) {
-      if (auto fresh = checkTopicIsNew(dataset.id, *name); !fresh) {
-        return fail(fresh.error());
-      }
+    const std::string tf_name = "_trajectory/" + request->name;
+    if (auto fresh = checkTopicIsNew(dataset.id, tf_name); !fresh) {
+      return fail(fresh.error());
     }
 
     auto& host = toolboxHost();
@@ -394,13 +375,7 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
     if (!tf_topic) {
       return fail("cannot create topic '" + tf_name + "': " + tf_topic.error());
     }
-    auto pose_topic =
-        host.registerObjectTopicOnDataset(dataset.id, pose_name, PJ::sdk::BuiltinObjectType::kPosesInFrame);
-    if (!pose_topic) {
-      return fail("cannot create topic '" + pose_name + "': " + pose_topic.error());
-    }
     created_.insert({dataset.id, tf_name});
-    created_.insert({dataset.id, pose_name});
 
     LiveTrajectory live;
     live.selection = request->selection;
@@ -408,7 +383,6 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
     live.config.anchor = built.anchor;
     live.config.timeline = built.timeline;
     live.tf_topic = *tf_topic;
-    live.pose_topic = *pose_topic;
     live.world_frame = request->world;
     live.vehicle_frame = request->name;
     live.last_ts_ns = built.samples.back().ts_ns;
@@ -424,7 +398,7 @@ class TrajectoryCreator : public PJ::ToolboxPluginBase {
     }
 
     std::string message = "Created " + std::to_string(*written) + " poses '" + request->world + "' -> '" +
-                          request->name + "' in " + tf_name + " and " + pose_name + " of '" + dataset.name + "'";
+                          request->name + "' in " + tf_name + " of '" + dataset.name + "'";
     if (built.skipped != 0) {
       message += " (" + std::to_string(built.skipped) + " invalid quaternions skipped)";
     }

@@ -7,7 +7,7 @@
 
 #include "trajectory_math.hpp"
 
-// The `tf` topic metadata of every trajectory names it, its world and the world's anchor, so a later trajectory finds
+// The TF topic metadata of every trajectory names it, its world and the world's anchor, so a later trajectory finds
 // the anchor and the names already taken in the dataset. The anchor is written once, at registration: the host has no
 // call to change a topic's metadata later.
 

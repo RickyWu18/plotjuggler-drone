@@ -52,7 +52,9 @@ constexpr const char* kConfig = R"({
   "att_fields": [{"dataset": "flight", "path": "att/roll"}, {"dataset": "flight", "path": "att/pitch"},
                  {"dataset": "flight", "path": "att/yaw"}, {"dataset": "", "path": ""}],
   "angle_unit": 1, "angle_scale": "1",
-  "origin_mode": 2, "origin": ["25.0", "121.5", "10"], "range": [1000, 10000], "time_style": 1,
+  "origin_mode": 2, "origin": ["25.0", "121.5", "10"],
+  "anchor_length_unit": 0, "anchor_length_scale": "1", "anchor_geo_unit": 1, "anchor_geo_scale": "1",
+  "range": [1000, 10000], "time_style": 1,
   "vehicle_axes": 1, "world_frame": "map", "world_select": "", "name": "flight1"
 })";
 
@@ -87,7 +89,14 @@ TEST(TrajectoryPlugin, DialogShowsSettingsAndDisablesCreateWithoutData) {
   EXPECT_FALSE(data.at("anchor_label").at("visible").get<bool>());
   EXPECT_TRUE(data.at("origin_mode_radio2").at("visible").get<bool>());
   EXPECT_TRUE(data.at("origin_mode_radio2").at("checked").get<bool>());
-  EXPECT_EQ(data.at("origin1_label").at("text"), "Anchor latitude (deg)");
+  EXPECT_EQ(data.at("origin1_label").at("text"), "Anchor latitude");
+  // The custom anchor has its own units: here degE7 and mm, while the input uses Custom and ft.
+  EXPECT_TRUE(data.at("anchor_geo_unit_radio1").at("checked").get<bool>());
+  EXPECT_TRUE(data.at("anchor_geo_unit_radio1").at("visible").get<bool>());
+  EXPECT_EQ(data.at("anchor_geo_scale_edit").at("text"), "1e-07");
+  EXPECT_TRUE(data.at("anchor_length_unit_radio0").at("checked").get<bool>());
+  EXPECT_EQ(data.at("anchor_length_scale_edit").at("text"), "0.001");
+  EXPECT_EQ(data.at("anchor_length_unit_label").at("text"), "Altitude unit");
   EXPECT_EQ(data.at("range_slider").at("range_lower"), 1000);
   EXPECT_FALSE(data.at("range_slider").at("enabled").get<bool>());
   EXPECT_TRUE(data.at("positionGroup").at("drop_target").get<bool>());
