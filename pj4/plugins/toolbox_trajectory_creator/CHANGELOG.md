@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-05
+
 ### Added
 - First version: builds a `_trajectory/<name>` TF frame (`<world>` -> `<name>`)
   on the source dataset from scalar series.

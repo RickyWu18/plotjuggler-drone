@@ -12,6 +12,7 @@
 
 - [ ] DataStreamMavlink
 - [ ] DataLoadArdupilot
+- [ ] ToolboxTrajectoryCreator
 - [ ] Shared / build / CI
 - [ ] New plugin
 
