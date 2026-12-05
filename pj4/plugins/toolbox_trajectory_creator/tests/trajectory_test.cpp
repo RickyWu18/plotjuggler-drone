@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <limits>
 #include <numbers>
+#include <optional>
+#include <utility>
 #include <vector>
 
 #include "trajectory_builder.hpp"
@@ -56,7 +58,7 @@ TEST(Trajectory, EnuInputInCentimetres) {
   Config c;
   c.origin_mode = OriginMode::kNone;
   c.axes = WorldAxes::kEnu;
-  c.length_unit = LengthUnit::kCentimetre;
+  c.metres_per_unit = 0.01;
   const Result r = buildTrajectory(c, positions({100, 100}, {200, 200}, {300, 300}));
   ASSERT_TRUE(r.error.empty()) << r.error;
   expectNear(r.samples[0].position, {1, 2, 3});
@@ -65,7 +67,7 @@ TEST(Trajectory, EnuInputInCentimetres) {
 TEST(Trajectory, FeetToMetres) {
   Config c;
   c.origin_mode = OriginMode::kNone;
-  c.length_unit = LengthUnit::kFoot;
+  c.metres_per_unit = 0.3048;
   const Result r = buildTrajectory(c, positions({10, 10}, {0, 0}, {0, 0}));
   ASSERT_TRUE(r.error.empty()) << r.error;
   expectNear(r.samples[0].position, {0, 3.048, 0});
@@ -83,7 +85,7 @@ TEST(Trajectory, AutoOriginStartsAtTheFirstSample) {
 TEST(Trajectory, CartesianAnchorIsNedMetresWhateverTheInputAxesAndUnit) {
   Config c;
   c.axes = WorldAxes::kEnu;
-  c.length_unit = LengthUnit::kCentimetre;
+  c.metres_per_unit = 0.01;
   const Result r = buildTrajectory(c, positions({100, 100}, {200, 200}, {300, 300}));
   ASSERT_TRUE(r.error.empty()) << r.error;
   expectNear(r.anchor, {2, 1, -3});
@@ -94,7 +96,7 @@ TEST(Trajectory, ExistingAnchorIsSharedAcrossInputUnits) {
   c.anchor = Vec3{2, 1, -3};  // NED metres
   c.origin_mode = OriginMode::kNone;
   c.axes = WorldAxes::kEnu;
-  c.length_unit = LengthUnit::kCentimetre;
+  c.metres_per_unit = 0.01;
   const Result r = buildTrajectory(c, positions({100, 100}, {300, 300}, {300, 300}));
   ASSERT_TRUE(r.error.empty()) << r.error;
   expectNear(r.anchor, {2, 1, -3});
@@ -114,7 +116,7 @@ TEST(Trajectory, ExistingWgs84AnchorReplacesTheOriginMode) {
 TEST(Trajectory, CustomOriginUsesTheInputAxesAndUnit) {
   Config c;
   c.axes = WorldAxes::kEnu;
-  c.length_unit = LengthUnit::kMillimetre;
+  c.metres_per_unit = 1e-3;
   c.origin_mode = OriginMode::kCustom;
   c.custom_origin = {1000, 0, 0};  // 1 m east
   const Result r = buildTrajectory(c, positions({3000, 3000}, {0, 0}, {0, 0}));
@@ -143,8 +145,8 @@ TEST(Trajectory, Wgs84NorthAndUp) {
 TEST(Trajectory, Wgs84DegE7WithAltitudeInMillimetres) {
   Config c;
   c.position_kind = PositionKind::kWgs84;
-  c.geo_unit = GeoUnit::kDegE7;
-  c.length_unit = LengthUnit::kMillimetre;
+  c.degrees_per_unit = 1e-7;
+  c.metres_per_unit = 1e-3;
   const Result r = buildTrajectory(c, positions({250000000, 250010000}, {1215000000, 1215000000}, {10000, 30000}));
   ASSERT_TRUE(r.error.empty()) << r.error;
   expectNear(r.anchor, {25.0, 121.5, 10.0}, 1e-9);  // the anchor is in degrees and metres, whatever the input units
@@ -153,45 +155,27 @@ TEST(Trajectory, Wgs84DegE7WithAltitudeInMillimetres) {
   EXPECT_NEAR(r.samples[1].position.z, 20.0, 0.01);
 }
 
-TEST(Trajectory, Wgs84RadiansAndCustomFactorMatchDegrees) {
+TEST(Trajectory, Wgs84RadiansMatchDegrees) {
   Config deg;
   deg.position_kind = PositionKind::kWgs84;
   const Result expected = buildTrajectory(deg, positions({25.0, 25.001}, {121.5, 121.5}, {10, 30}));
   ASSERT_TRUE(expected.error.empty()) << expected.error;
 
   Config rad = deg;
-  rad.geo_unit = GeoUnit::kRadian;
-  Config custom = deg;
-  custom.geo_unit = GeoUnit::kCustom;
-  custom.geo_scale = 1e-7;
+  rad.degrees_per_unit = 180 / std::numbers::pi;
   const Result from_rad = buildTrajectory(
       rad, positions(
                {25.0 * std::numbers::pi / 180, 25.001 * std::numbers::pi / 180},
                {121.5 * std::numbers::pi / 180, 121.5 * std::numbers::pi / 180}, {10, 30}));
-  const Result from_custom =
-      buildTrajectory(custom, positions({250000000, 250010000}, {1215000000, 1215000000}, {10, 30}));
   ASSERT_TRUE(from_rad.error.empty()) << from_rad.error;
-  ASSERT_TRUE(from_custom.error.empty()) << from_custom.error;
   expectNear(from_rad.samples[1].position, expected.samples[1].position, 1e-6);
-  expectNear(from_custom.samples[1].position, expected.samples[1].position, 1e-6);
 }
 
-TEST(Trajectory, CustomLengthFactor) {
-  Config c;
-  c.origin_mode = OriginMode::kNone;
-  c.length_unit = LengthUnit::kCustom;
-  c.length_scale = 0.5;
-  const Result r = buildTrajectory(c, positions({10, 10}, {0, 0}, {0, 0}));
-  ASSERT_TRUE(r.error.empty()) << r.error;
-  expectNear(r.samples[0].position, {0, 5, 0});
-}
-
-TEST(Trajectory, CustomAngleFactor) {
+TEST(Trajectory, AngleFactor) {
   // 400 gradians in a turn: 100 gradians is a quarter turn, the same as heading 90 degrees.
   Config c;
   c.attitude_kind = AttitudeKind::kHeading;
-  c.angle_unit = AngleUnit::kCustom;
-  c.angle_scale = std::numbers::pi / 200.0;
+  c.radians_per_unit = std::numbers::pi / 200.0;
   Inputs in = positions({0, 0}, {0, 0}, {0, 0});
   in.att[0] = series({100, 100});
   const Result r = buildTrajectory(c, in);
@@ -201,19 +185,16 @@ TEST(Trajectory, CustomAngleFactor) {
 
 TEST(Trajectory, ZeroOrNonFiniteFactorIsRefused) {
   Config c;
-  c.length_unit = LengthUnit::kCustom;
-  c.length_scale = 0.0;
+  c.metres_per_unit = 0.0;
   EXPECT_FALSE(buildTrajectory(c, positions({0, 1}, {0, 0}, {0, 0})).error.empty());
-  c.length_scale = std::numeric_limits<double>::infinity();
+  c.metres_per_unit = std::numeric_limits<double>::infinity();
   EXPECT_FALSE(buildTrajectory(c, positions({0, 1}, {0, 0}, {0, 0})).error.empty());
 }
 
-TEST(Trajectory, UnusedCustomFactorIsIgnored) {
+TEST(Trajectory, UnusedFactorIsIgnored) {
   Config c;
-  c.geo_unit = GeoUnit::kCustom;  // Cartesian input: the latitude factor does not apply
-  c.geo_scale = 0.0;
-  c.angle_unit = AngleUnit::kCustom;  // no attitude: the angle factor does not apply
-  c.angle_scale = 0.0;
+  c.degrees_per_unit = 0.0;  // Cartesian input: the latitude factor does not apply
+  c.radians_per_unit = 0.0;  // no attitude: the angle factor does not apply
   EXPECT_TRUE(buildTrajectory(c, positions({0, 1}, {0, 0}, {0, 0})).error.empty());
 }
 
@@ -228,7 +209,7 @@ TEST(Trajectory, NoAttitudeFacesNorthLevel) {
 TEST(Trajectory, HeadingEastWithFluVehicle) {
   Config c;
   c.attitude_kind = AttitudeKind::kHeading;
-  c.angle_unit = AngleUnit::kDegree;
+  c.radians_per_unit = std::numbers::pi / 180;
   c.vehicle_frame = VehicleFrame::kFlu;
   Inputs in = positions({0, 0}, {0, 0}, {0, 0});
   in.att[0] = series({90, 90});
@@ -252,28 +233,19 @@ TEST(Trajectory, RollRightPointsTheRightWingDown) {
   expectNear(rotate(r.samples[0].orientation, {0, 1, 0}), {0, 0, -1});
 }
 
-TEST(Trajectory, QuaternionOrdersAgree) {
-  // 90 deg yaw (east) as a world -> body quaternion, w = x = 0.
+TEST(Trajectory, QuaternionIsReadWxyz) {
+  // 90 deg yaw (east): w = z = sqrt(2) / 2.
   const double s = std::numbers::sqrt2 / 2;
-  Config wxyz;
-  wxyz.attitude_kind = AttitudeKind::kQuaternion;
-  Inputs a = positions({0, 0}, {0, 0}, {0, 0});
-  a.att[0] = series({s, s});
-  a.att[1] = series({0, 0});
-  a.att[2] = series({0, 0});
-  a.att[3] = series({s, s});
-  Config xyzw = wxyz;
-  xyzw.quat_order = QuatOrder::kXyzw;
-  Inputs b = positions({0, 0}, {0, 0}, {0, 0});
-  b.att[0] = series({0, 0});
-  b.att[1] = series({0, 0});
-  b.att[2] = series({s, s});
-  b.att[3] = series({s, s});
-  const Result ra = buildTrajectory(wxyz, a);
-  const Result rb = buildTrajectory(xyzw, b);
-  ASSERT_TRUE(ra.error.empty() && rb.error.empty());
-  expectNear(rotate(ra.samples[0].orientation, {1, 0, 0}), {1, 0, 0});
-  expectNear(rotate(rb.samples[0].orientation, {1, 0, 0}), {1, 0, 0});
+  Config c;
+  c.attitude_kind = AttitudeKind::kQuaternion;
+  Inputs in = positions({0, 0}, {0, 0}, {0, 0});
+  in.att[0] = series({s, s});
+  in.att[1] = series({0, 0});
+  in.att[2] = series({0, 0});
+  in.att[3] = series({s, s});
+  const Result r = buildTrajectory(c, in);
+  ASSERT_TRUE(r.error.empty()) << r.error;
+  expectNear(rotate(r.samples[0].orientation, {1, 0, 0}), {1, 0, 0});
 }
 
 TEST(Trajectory, ZeroQuaternionIsDropped) {
@@ -293,7 +265,7 @@ TEST(Trajectory, ZeroQuaternionIsDropped) {
 TEST(Trajectory, HeadingIsUnwrappedBeforeInterpolation) {
   Config c;
   c.attitude_kind = AttitudeKind::kHeading;
-  c.angle_unit = AngleUnit::kDegree;
+  c.radians_per_unit = std::numbers::pi / 180;
   Inputs in;
   in.pos[0] = series({0, 0, 0}, 0, kSec / 2);
   in.pos[1] = in.pos[0];
@@ -379,6 +351,16 @@ TEST(Trajectory, DenserSourceSetsTheTimeline) {
 
   c.timeline = Timeline::kPosition;
   EXPECT_EQ(buildTrajectory(c, in).samples.size(), 2u);
+}
+
+TEST(Trajectory, CommonSpanReadsOnlyTheSeriesTheAttitudeUses) {
+  Inputs in = positions({0, 1, 2, 3, 4}, std::vector<double>(5, 0), std::vector<double>(5, 0));
+  in.att[0] = series({0, 0}, 1 * kSec, kSec);  // 1 s .. 2 s
+  in.att[1] = series({0, 0}, 3 * kSec, kSec);  // 3 s .. 4 s: read only by roll/pitch/yaw
+  EXPECT_EQ(commonSpan(in, AttitudeKind::kNone), std::make_pair(int64_t{0}, 4 * kSec));
+  EXPECT_EQ(commonSpan(in, AttitudeKind::kHeading), std::make_pair(1 * kSec, 2 * kSec));
+  in.att[2] = in.att[1];
+  EXPECT_EQ(commonSpan(in, AttitudeKind::kRpy), std::nullopt);
 }
 
 }  // namespace

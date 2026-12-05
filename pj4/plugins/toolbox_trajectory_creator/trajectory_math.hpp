@@ -12,6 +12,8 @@ struct Vec3 {
   double x = 0;
   double y = 0;
   double z = 0;
+
+  bool operator==(const Vec3&) const = default;
 };
 
 inline Vec3 operator+(const Vec3& a, const Vec3& b) {

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "trajectory_math.hpp"
@@ -23,40 +24,25 @@ struct Series {
 
 enum class PositionKind { kCartesian, kWgs84 };
 enum class WorldAxes { kNed, kEnu };
-/// Each unit enum ends with kCustom: the factor then comes from the matching `*_scale` of Config.
-enum class LengthUnit { kMillimetre, kCentimetre, kMetre, kFoot, kCustom };
 enum class AttitudeKind { kNone, kHeading, kRpy, kQuaternion };
-enum class AngleUnit { kRadian, kDegree, kCustom };
-/// Unit of WGS84 latitude and longitude.
-enum class GeoUnit { kDegree, kDegE7, kRadian, kCustom };
-enum class QuatOrder { kWxyz, kXyzw };
 enum class OriginMode { kNone, kAuto, kCustom };
 enum class VehicleFrame { kFrd, kFlu };
 /// Which source's timestamps the output samples use.
 enum class Timeline { kPosition, kAttitude };
 
-/// What one input unit is worth: metres, radians or degrees. kCustom has no preset and returns 1.
-double presetScale(LengthUnit unit);
-double presetScale(AngleUnit unit);
-double presetScale(GeoUnit unit);
-
 struct Config {
   PositionKind position_kind = PositionKind::kCartesian;
   WorldAxes axes = WorldAxes::kNed;  // Cartesian only
-  /// Cartesian x/y/z, and the altitude of WGS84 input.
-  LengthUnit length_unit = LengthUnit::kMetre;
-  GeoUnit geo_unit = GeoUnit::kDegree;  // WGS84 latitude and longitude only
+  /// What one input unit is worth: metres for Cartesian x/y/z and WGS84 altitude, degrees for WGS84 latitude and
+  /// longitude, radians for heading and roll/pitch/yaw. A factor in use must be finite and not zero.
+  double metres_per_unit = 1.0;
+  double degrees_per_unit = 1.0;
+  double radians_per_unit = 1.0;
   AttitudeKind attitude_kind = AttitudeKind::kNone;
-  AngleUnit angle_unit = AngleUnit::kRadian;
-  /// Used only under kCustom: metres, radians and degrees per input unit. Must be finite and not zero.
-  double length_scale = 1.0;
-  double angle_scale = 1.0;
-  double geo_scale = 1.0;
-  QuatOrder quat_order = QuatOrder::kWxyz;
   /// How a new world's anchor is chosen; ignored when `anchor` is set.
   OriginMode origin_mode = OriginMode::kAuto;
-  /// Cartesian: x/y/z in `axes` and `length_unit`. WGS84: latitude and longitude in degrees and altitude in metres,
-  /// whatever the input units.
+  /// Cartesian: x/y/z in `axes` and `metres_per_unit`. WGS84: latitude and longitude in degrees and altitude in
+  /// metres, whatever the input units.
   Vec3 custom_origin;
   /// The anchor of an existing world, in the form of Result::anchor.
   std::optional<Vec3> anchor;
@@ -67,8 +53,8 @@ struct Config {
   std::optional<Timeline> timeline;
 };
 
-/// pos: x/y/z or latitude/longitude/altitude. att: heading; roll/pitch/yaw; or the four quaternion components in
-/// `quat_order`. Within each group the first series sets that group's timestamps.
+/// pos: x/y/z or latitude/longitude/altitude. att: heading; roll/pitch/yaw; or the quaternion w, x, y, z. Within each
+/// group the first series sets that group's timestamps.
 struct Inputs {
   Series pos[3];
   Series att[4];
@@ -92,6 +78,13 @@ struct Result {
 };
 
 size_t attitudeSeriesCount(AttitudeKind kind);
+
+/// Heading and roll/pitch/yaw are angles, read in Config::radians_per_unit.
+bool usesAngles(AttitudeKind kind);
+
+/// First and last timestamp where every position series and the attitude series `kind` reads have data; nullopt
+/// without an overlap. Every series it reads must have samples.
+std::optional<std::pair<int64_t, int64_t>> commonSpan(const Inputs& inputs, AttitudeKind kind);
 
 Result buildTrajectory(const Config& config, const Inputs& inputs);
 

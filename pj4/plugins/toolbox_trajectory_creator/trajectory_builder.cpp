@@ -2,18 +2,23 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <limits>
 #include <utility>
 
 namespace pj_drone::trajectory {
 namespace {
 
-constexpr double kDegToRad = std::numbers::pi / 180.0;
-
+/// Values at strictly increasing timestamps.
 template <typename T>
-struct Timed {
-  int64_t ts_ns;
-  T value;
+struct Track {
+  std::vector<int64_t> t;
+  std::vector<T> v;
+
+  void push(int64_t ts, const T& value) {
+    t.push_back(ts);
+    v.push_back(value);
+  }
 };
 
 /// Value of the last sample at or before t; nullopt before the first sample.
@@ -25,47 +30,33 @@ std::optional<double> holdAt(const Series& s, int64_t t) {
   return s.v[static_cast<size_t>(it - s.t.begin()) - 1];
 }
 
-/// Index pair bracketing t and the fraction between them; nullopt outside [front, back] (no extrapolation).
-template <typename T>
-std::optional<std::pair<size_t, double>> bracket(const std::vector<Timed<T>>& s, int64_t t) {
-  if (s.empty() || t < s.front().ts_ns || t > s.back().ts_ns) {
+/// Index of the sample at or before `at` and the fraction of the way to the next one; nullopt outside
+/// [front, back] (no extrapolation).
+std::optional<std::pair<size_t, double>> bracket(const std::vector<int64_t>& t, int64_t at) {
+  if (t.empty() || at < t.front() || at > t.back()) {
     return std::nullopt;
   }
-  const auto it =
-      std::lower_bound(s.begin(), s.end(), t, [](const Timed<T>& e, int64_t value) { return e.ts_ns < value; });
-  const size_t hi = static_cast<size_t>(it - s.begin());
-  if (s[hi].ts_ns == t || hi == 0) {
+  const size_t hi = static_cast<size_t>(std::lower_bound(t.begin(), t.end(), at) - t.begin());
+  if (t[hi] == at || hi == 0) {
     return std::make_pair(hi, 0.0);
   }
   const size_t lo = hi - 1;
-  const double f = static_cast<double>(t - s[lo].ts_ns) / static_cast<double>(s[hi].ts_ns - s[lo].ts_ns);
-  return std::make_pair(lo, f);
+  return std::make_pair(lo, static_cast<double>(at - t[lo]) / static_cast<double>(t[hi] - t[lo]));
 }
 
-std::optional<double> linearAt(const Series& s, int64_t t) {
-  if (s.t.empty() || t < s.t.front() || t > s.t.back()) {
+std::optional<double> linearAt(const Series& s, int64_t at) {
+  const auto b = bracket(s.t, at);
+  if (!b) {
     return std::nullopt;
   }
-  const auto it = std::lower_bound(s.t.begin(), s.t.end(), t);
-  const size_t hi = static_cast<size_t>(it - s.t.begin());
-  if (s.t[hi] == t || hi == 0) {
-    return s.v[hi];
-  }
-  const size_t lo = hi - 1;
-  const double f = static_cast<double>(t - s.t[lo]) / static_cast<double>(s.t[hi] - s.t[lo]);
-  return s.v[lo] + f * (s.v[hi] - s.v[lo]);
+  const size_t i = b->first;
+  return b->second == 0.0 ? s.v[i] : s.v[i] + b->second * (s.v[i + 1] - s.v[i]);
 }
 
-double metresPerUnit(const Config& c) {
-  return c.length_unit == LengthUnit::kCustom ? c.length_scale : presetScale(c.length_unit);
-}
-
-double radiansPerUnit(const Config& c) {
-  return c.angle_unit == AngleUnit::kCustom ? c.angle_scale : presetScale(c.angle_unit);
-}
-
-double degreesPerUnit(const Config& c) {
-  return c.geo_unit == GeoUnit::kCustom ? c.geo_scale : presetScale(c.geo_unit);
+/// Timestamps of `t` (sorted) within [lo, hi].
+std::vector<int64_t> stampsIn(const std::vector<int64_t>& t, int64_t lo, int64_t hi) {
+  const auto first = std::lower_bound(t.begin(), t.end(), lo);
+  return std::vector<int64_t>(first, std::upper_bound(first, t.end(), hi));
 }
 
 bool validScale(double k) {
@@ -76,32 +67,29 @@ bool consistent(const Series& s) {
   return !s.t.empty() && s.t.size() == s.v.size() && std::is_sorted(s.t.begin(), s.t.end());
 }
 
-/// A WGS84 input row in the form the rest of the builder uses: degrees, degrees, metres.
-Vec3 wgs84Canonical(const Config& config, const Vec3& in) {
-  const double deg = degreesPerUnit(config);
-  return {in.x * deg, in.y * deg, in.z * metresPerUnit(config)};
-}
-
-/// Input layer -> internal layer for one position (before the origin shift). A WGS84 `in` is already canonical.
-Vec3 positionToNed(const Config& config, const Vec3& in, const Geodetic& wgs84_origin) {
+/// An input-layer point in the form of Result::anchor: latitude/longitude (deg) and altitude (m) for WGS84, NED metres
+/// for Cartesian input.
+Vec3 toAnchorForm(const Config& config, const Vec3& in) {
   if (config.position_kind == PositionKind::kWgs84) {
-    return geodeticToNed({in.x, in.y, in.z}, wgs84_origin);
+    return {in.x * config.degrees_per_unit, in.y * config.degrees_per_unit, in.z * config.metres_per_unit};
   }
-  const Vec3 metres = metresPerUnit(config) * in;
+  const Vec3 metres = config.metres_per_unit * in;
   return config.axes == WorldAxes::kEnu ? swapNedEnu(metres) : metres;
 }
 
-/// Raw position rows (input layer) at the timestamps of the first position series where all three are known.
-std::vector<Timed<Vec3>> rawPositions(const Inputs& in) {
-  std::vector<Timed<Vec3>> out;
+/// Positions in anchor form at the timestamps of the first position series where all three are known.
+Track<Vec3> anchorFormPositions(const Config& config, const Inputs& in) {
+  Track<Vec3> out;
   const Series& first = in.pos[0];
-  out.reserve(first.t.size());
   for (size_t i = 0; i < first.t.size(); ++i) {
     const int64_t t = first.t[i];
+    if (!out.t.empty() && out.t.back() == t) {
+      continue;
+    }
     const auto y = linearAt(in.pos[1], t);
     const auto z = linearAt(in.pos[2], t);
-    if (y && z && (out.empty() || out.back().ts_ns != t)) {
-      out.push_back({t, {first.v[i], *y, *z}});
+    if (y && z) {
+      out.push(t, toAnchorForm(config, {first.v[i], *y, *z}));
     }
   }
   return out;
@@ -120,102 +108,45 @@ std::optional<std::array<double, 4>> attitudeRow(const Inputs& in, size_t count,
   return c;
 }
 
-std::vector<Timed<double>> headingTimeline(const Config& config, const Inputs& in) {
-  const double k = radiansPerUnit(config);
-  std::vector<Timed<double>> out;
-  const Series& s = in.att[0];
-  for (size_t i = 0; i < s.t.size(); ++i) {
-    double psi = s.v[i] * k;
-    if (!out.empty()) {
-      if (out.back().ts_ns == s.t[i]) {
-        continue;
-      }
-      const double prev = out.back().value;
-      psi = prev + std::remainder(psi - prev, 2.0 * std::numbers::pi);
-    }
-    out.push_back({s.t[i], psi});
-  }
-  return out;
-}
-
-/// R_NED<-FRD at the timestamps of the first attitude series.
-std::vector<Timed<Quat>> quatTimeline(const Config& config, const Inputs& in, size_t& skipped) {
+/// R_NED<-FRD at the timestamps of the first attitude series. A heading is a rotation about down: slerp between two
+/// of them turns the shorter way round, as interpolating the unwrapped angle would.
+Track<Quat> attitudeTrack(const Config& config, const Inputs& in, size_t& skipped) {
   const size_t count = attitudeSeriesCount(config.attitude_kind);
-  const double k = radiansPerUnit(config);
-  std::vector<Timed<Quat>> out;
+  const double k = config.radians_per_unit;
+  Track<Quat> out;
   const Series& s = in.att[0];
   for (size_t i = 0; i < s.t.size(); ++i) {
+    if (!out.t.empty() && out.t.back() == s.t[i]) {
+      continue;
+    }
     const auto c = attitudeRow(in, count, i);
-    if (!c || (!out.empty() && out.back().ts_ns == s.t[i])) {
+    if (!c) {
       continue;
     }
     Quat q;
-    if (config.attitude_kind == AttitudeKind::kRpy) {
-      q = quatFromEuler321((*c)[0] * k, (*c)[1] * k, (*c)[2] * k);
-    } else {
-      q = config.quat_order == QuatOrder::kWxyz ? Quat{(*c)[1], (*c)[2], (*c)[3], (*c)[0]}
-                                                : Quat{(*c)[0], (*c)[1], (*c)[2], (*c)[3]};
+    switch (config.attitude_kind) {
+      case AttitudeKind::kHeading:
+        q = quatFromEuler321(0, 0, (*c)[0] * k);
+        break;
+      case AttitudeKind::kRpy:
+        q = quatFromEuler321((*c)[0] * k, (*c)[1] * k, (*c)[2] * k);
+        break;
+      case AttitudeKind::kQuaternion:
+        q = {(*c)[1], (*c)[2], (*c)[3], (*c)[0]};
+        break;
+      case AttitudeKind::kNone:
+        return out;
     }
     if (!normalize(q)) {
       ++skipped;
       continue;
     }
-    out.push_back({s.t[i], q});
-  }
-  return out;
-}
-
-template <typename T>
-size_t countInRange(const std::vector<Timed<T>>& s, int64_t lo, int64_t hi) {
-  return static_cast<size_t>(
-      std::count_if(s.begin(), s.end(), [&](const Timed<T>& e) { return e.ts_ns >= lo && e.ts_ns <= hi; }));
-}
-
-template <typename T>
-std::vector<int64_t> stampsInRange(const std::vector<Timed<T>>& s, int64_t lo, int64_t hi) {
-  std::vector<int64_t> out;
-  for (const auto& e : s) {
-    if (e.ts_ns >= lo && e.ts_ns <= hi) {
-      out.push_back(e.ts_ns);
-    }
+    out.push(s.t[i], q);
   }
   return out;
 }
 
 }  // namespace
-
-double presetScale(LengthUnit unit) {
-  switch (unit) {
-    case LengthUnit::kMillimetre:
-      return 1e-3;
-    case LengthUnit::kCentimetre:
-      return 1e-2;
-    case LengthUnit::kMetre:
-      return 1.0;
-    case LengthUnit::kFoot:
-      return 0.3048;
-    case LengthUnit::kCustom:
-      break;
-  }
-  return 1.0;
-}
-
-double presetScale(AngleUnit unit) {
-  return unit == AngleUnit::kDegree ? kDegToRad : 1.0;
-}
-
-double presetScale(GeoUnit unit) {
-  switch (unit) {
-    case GeoUnit::kDegE7:
-      return 1e-7;
-    case GeoUnit::kRadian:
-      return 1.0 / kDegToRad;
-    case GeoUnit::kDegree:
-    case GeoUnit::kCustom:
-      break;
-  }
-  return 1.0;
-}
 
 size_t attitudeSeriesCount(AttitudeKind kind) {
   switch (kind) {
@@ -229,6 +160,29 @@ size_t attitudeSeriesCount(AttitudeKind kind) {
       return 4;
   }
   return 0;
+}
+
+bool usesAngles(AttitudeKind kind) {
+  return kind == AttitudeKind::kHeading || kind == AttitudeKind::kRpy;
+}
+
+std::optional<std::pair<int64_t, int64_t>> commonSpan(const Inputs& inputs, AttitudeKind kind) {
+  int64_t lo = std::numeric_limits<int64_t>::min();
+  int64_t hi = std::numeric_limits<int64_t>::max();
+  const auto narrow = [&](const Series& s) {
+    lo = std::max(lo, s.t.front());
+    hi = std::min(hi, s.t.back());
+  };
+  for (const Series& s : inputs.pos) {
+    narrow(s);
+  }
+  for (size_t k = 0; k < attitudeSeriesCount(kind); ++k) {
+    narrow(inputs.att[k]);
+  }
+  if (lo > hi) {
+    return std::nullopt;
+  }
+  return std::make_pair(lo, hi);
 }
 
 Result buildTrajectory(const Config& config, const Inputs& in) {
@@ -248,9 +202,8 @@ Result buildTrajectory(const Config& config, const Inputs& in) {
       return result;
     }
   }
-  const bool uses_angles = config.attitude_kind == AttitudeKind::kHeading || config.attitude_kind == AttitudeKind::kRpy;
-  if (!validScale(metresPerUnit(config)) || (wgs84 && !validScale(degreesPerUnit(config))) ||
-      (uses_angles && !validScale(radiansPerUnit(config)))) {
+  if (!validScale(config.metres_per_unit) || (wgs84 && !validScale(config.degrees_per_unit)) ||
+      (usesAngles(config.attitude_kind) && !validScale(config.radians_per_unit))) {
     result.error = "a unit factor must be a finite number other than zero";
     return result;
   }
@@ -264,38 +217,25 @@ Result buildTrajectory(const Config& config, const Inputs& in) {
   }
 
   // Valid range: the intersection of every input series and the user's [start, end].
-  int64_t lo = config.start_ns.value_or(std::numeric_limits<int64_t>::min());
-  int64_t hi = config.end_ns.value_or(std::numeric_limits<int64_t>::max());
-  const auto narrow = [&](const Series& s) {
-    lo = std::max(lo, s.t.front());
-    hi = std::min(hi, s.t.back());
-  };
-  for (const Series& s : in.pos) {
-    narrow(s);
+  auto range = commonSpan(in, config.attitude_kind);
+  if (range) {
+    range->first = std::max(range->first, config.start_ns.value_or(range->first));
+    range->second = std::min(range->second, config.end_ns.value_or(range->second));
   }
-  for (size_t k = 0; k < att_count; ++k) {
-    narrow(in.att[k]);
-  }
-  if (lo > hi) {
+  if (!range || range->first > range->second) {
     result.error = "the input series and the time range do not overlap";
     return result;
   }
+  const int64_t lo = range->first;
+  const int64_t hi = range->second;
 
-  std::vector<Timed<Vec3>> raw = rawPositions(in);
-  if (wgs84) {
-    for (auto& e : raw) {
-      e.value = wgs84Canonical(config, e.value);
-    }
-  }
-  const auto first_in_range =
-      std::find_if(raw.begin(), raw.end(), [&](const Timed<Vec3>& e) { return e.ts_ns >= lo && e.ts_ns <= hi; });
-  if (first_in_range == raw.end()) {
+  const Track<Vec3> raw = anchorFormPositions(config, in);
+  const auto first_in_range = std::lower_bound(raw.t.begin(), raw.t.end(), lo);
+  if (first_in_range == raw.t.end() || *first_in_range > hi) {
     result.error = "no position sample in the time range";
     return result;
   }
 
-  // An input-layer point in the anchor's form. Cartesian conversion ignores the geodetic reference.
-  const auto toAnchorForm = [&](const Vec3& in) { return wgs84 ? in : positionToNed(config, in, Geodetic{}); };
   if (config.anchor) {
     result.anchor = *config.anchor;
   } else {
@@ -306,75 +246,61 @@ Result buildTrajectory(const Config& config, const Inputs& in) {
       case OriginMode::kAuto: {
         // Only the position series and the start time pick it, so trajectories that share them share the anchor
         // whatever attitude they use.
-        const int64_t from = config.start_ns.value_or(std::numeric_limits<int64_t>::min());
-        result.anchor = toAnchorForm(
-            std::find_if(raw.begin(), raw.end(), [&](const Timed<Vec3>& e) { return e.ts_ns >= from; })->value);
+        const auto from =
+            std::lower_bound(raw.t.begin(), raw.t.end(), config.start_ns.value_or(std::numeric_limits<int64_t>::min()));
+        result.anchor = raw.v[static_cast<size_t>(from - raw.t.begin())];
         break;
       }
       case OriginMode::kCustom:
-        result.anchor = toAnchorForm(config.custom_origin);
+        // A WGS84 custom origin is typed in degrees and metres, whatever the input units.
+        result.anchor = wgs84 ? config.custom_origin : toAnchorForm(config, config.custom_origin);
         break;
     }
   }
-  const Geodetic wgs84_anchor{result.anchor.x, result.anchor.y, result.anchor.z};
-  const Vec3 anchor_ned = wgs84 ? Vec3{} : result.anchor;
 
-  std::vector<Timed<Vec3>> positions;
-  positions.reserve(raw.size());
-  for (const auto& e : raw) {
-    positions.push_back({e.ts_ns, positionToNed(config, e.value, wgs84_anchor) - anchor_ned});
+  const Geodetic wgs84_anchor{result.anchor.x, result.anchor.y, result.anchor.z};
+  Track<Vec3> positions;
+  positions.t = raw.t;
+  positions.v.reserve(raw.v.size());
+  for (const Vec3& p : raw.v) {
+    positions.v.push_back(wgs84 ? geodeticToNed({p.x, p.y, p.z}, wgs84_anchor) : p - result.anchor);
   }
 
-  std::vector<Timed<double>> headings;
-  std::vector<Timed<Quat>> quats;
-  size_t att_in_range = 0;
-  if (config.attitude_kind == AttitudeKind::kHeading) {
-    headings = headingTimeline(config, in);
-    att_in_range = countInRange(headings, lo, hi);
-  } else if (att_count != 0) {
-    quats = quatTimeline(config, in, result.skipped);
-    att_in_range = countInRange(quats, lo, hi);
-    if (quats.empty()) {
+  Track<Quat> attitude;
+  if (att_count != 0) {
+    attitude = attitudeTrack(config, in, result.skipped);
+    if (attitude.t.empty()) {
       result.error = "no usable attitude sample";
       return result;
     }
   }
 
-  result.timeline = config.timeline.value_or(
-      att_count != 0 && att_in_range > countInRange(positions, lo, hi) ? Timeline::kAttitude : Timeline::kPosition);
-  if (att_count == 0) {
-    result.timeline = Timeline::kPosition;
-  }
-  const std::vector<int64_t> stamps = result.timeline == Timeline::kPosition ? stampsInRange(positions, lo, hi)
-                                      : headings.empty()                     ? stampsInRange(quats, lo, hi)
-                                                                             : stampsInRange(headings, lo, hi);
+  const std::vector<int64_t> position_stamps = stampsIn(positions.t, lo, hi);
+  const std::vector<int64_t> attitude_stamps = stampsIn(attitude.t, lo, hi);
+  result.timeline =
+      att_count == 0 ? Timeline::kPosition
+                     : config.timeline.value_or(
+                           attitude_stamps.size() > position_stamps.size() ? Timeline::kAttitude : Timeline::kPosition);
+  const std::vector<int64_t>& stamps = result.timeline == Timeline::kPosition ? position_stamps : attitude_stamps;
 
   const Quat vehicle_to_frd = config.vehicle_frame == VehicleFrame::kFlu ? kQuatFrdFromFlu : Quat{};
   result.samples.reserve(stamps.size());
   for (const int64_t t : stamps) {
-    const auto p = bracket(positions, t);
+    const auto p = bracket(positions.t, t);
     if (!p) {
       continue;
     }
-    const Vec3& a = positions[p->first].value;
-    const Vec3 ned = p->second == 0.0 ? a : a + p->second * (positions[p->first + 1].value - a);
+    const Vec3& a = positions.v[p->first];
+    const Vec3 ned = p->second == 0.0 ? a : a + p->second * (positions.v[p->first + 1] - a);
 
     Quat ned_from_frd;
-    if (!headings.empty()) {
-      const auto h = bracket(headings, t);
-      if (!h) {
-        continue;
-      }
-      const double psi0 = headings[h->first].value;
-      const double psi = h->second == 0.0 ? psi0 : psi0 + h->second * (headings[h->first + 1].value - psi0);
-      ned_from_frd = quatFromEuler321(0, 0, psi);
-    } else if (!quats.empty()) {
-      const auto q = bracket(quats, t);
+    if (att_count != 0) {
+      const auto q = bracket(attitude.t, t);
       if (!q) {
         continue;
       }
-      ned_from_frd =
-          q->second == 0.0 ? quats[q->first].value : slerp(quats[q->first].value, quats[q->first + 1].value, q->second);
+      const Quat& qa = attitude.v[q->first];
+      ned_from_frd = q->second == 0.0 ? qa : slerp(qa, attitude.v[q->first + 1], q->second);
     }
 
     Quat orientation = kQuatEnuFromNed * ned_from_frd * vehicle_to_frd;
