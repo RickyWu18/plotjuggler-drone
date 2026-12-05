@@ -81,13 +81,6 @@ PJ::Expected<Request> validateRequest(const Settings& s, const Catalog& catalog)
   if (dataset.trajectories.count(world) != 0) {
     return PJ::unexpected("'" + world + "' is a trajectory in this dataset; pick another world name");
   }
-  // The two horizontal components are one measurement and share its timestamps.
-  const NumericField* x = dataset.field(s.pos_fields[0].path);
-  const NumericField* y = dataset.field(s.pos_fields[1].path);
-  if (x == nullptr || y == nullptr || x->topic != y->topic) {
-    return PJ::unexpected(
-        s.wgs84() ? "latitude and longitude must come from the same topic" : "x and y must come from the same topic");
-  }
   if (existing != nullptr && existing->wgs84 != s.wgs84()) {
     return PJ::unexpected(
         "world '" + world + "' is anchored in " + (existing->wgs84 ? "WGS84" : "Cartesian") +

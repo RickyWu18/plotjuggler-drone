@@ -21,7 +21,7 @@ Needs PlotJuggler with SDK 0.38.0 or later.
 
 1. Open **Trajectory Creator** from the toolbox menu.
 2. Set up the position source:
-   - Drag and drop the series onto the fields. X and Y must come from the same topic.
+   - Drag and drop the series onto the fields. Prefer X and Y from the same topic.
    - Make sure the **coordinate** and **unit** are correct.
 3. Set up the attitude source (optional):
    - Choose the attitude display for the frame or model: **None** (no rotation), **Heading** (yaw only) or **RPY** / **Quaternion** (full

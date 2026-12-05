@@ -189,13 +189,13 @@ TEST(Request, RefusesSeriesFromTwoDatasets) {
   EXPECT_FALSE(validateRequest(s, catalog));
 }
 
-TEST(Request, RefusesHorizontalComponentsFromTwoTopics) {
+TEST(Request, AcceptsHorizontalComponentsFromTwoTopics) {
   const Catalog catalog{dataset("flight", 1)};
   Settings s = cartesian("flight");
   s.pos_fields[1].path = "alt/z";
   const auto request = validateRequest(s, catalog);
-  ASSERT_FALSE(request);
-  EXPECT_EQ(request.error(), "x and y must come from the same topic");
+  ASSERT_TRUE(request) << request.error();
+  EXPECT_EQ(request->selection.pos[1], "alt/z");
 }
 
 TEST(Request, ExistingWorldKeepsItsAnchorAndCoordinates) {

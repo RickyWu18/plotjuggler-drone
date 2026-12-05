@@ -106,12 +106,27 @@ std::array<std::string, kAttitudeFields> attitudeLabels(AttitudeKind kind) {
   return {};
 }
 
+/// The topic of position series `index`; empty while it is not set or not in the catalog.
+std::string positionTopic(const Settings& s, const Catalog& catalog, size_t index) {
+  const FieldRef& f = s.pos_fields[index];
+  const DatasetFields* dataset = datasetNamed(catalog, f.dataset);
+  const NumericField* field = dataset == nullptr ? nullptr : dataset->field(f.path);
+  return field == nullptr ? std::string() : field->topic;
+}
+
 /// The topic of the X (latitude) series; empty while it is not set or not in the catalog.
 std::string xTopic(const Settings& s, const Catalog& catalog) {
-  const FieldRef& x = s.pos_fields[0];
-  const DatasetFields* dataset = datasetNamed(catalog, x.dataset);
-  const NumericField* field = dataset == nullptr ? nullptr : dataset->field(x.path);
-  return field == nullptr ? std::string() : field->topic;
+  return positionTopic(s, catalog, 0);
+}
+
+/// A hint when the horizontal components come from two topics: y is interpolated onto the timestamps of x.
+std::string topicHint(const Settings& s, const Catalog& catalog) {
+  const std::string x = positionTopic(s, catalog, 0);
+  const std::string y = positionTopic(s, catalog, 1);
+  if (x.empty() || y.empty() || x == y) {
+    return {};
+  }
+  return std::string(s.wgs84() ? "Lon" : "Y") + " is from another topic; interpolation may distort slightly.";
 }
 
 std::string anchorText(const WorldAnchor& anchor) {
@@ -167,6 +182,9 @@ std::string TrajectoryDialog::widget_data() {
     wd.setText(base + "_label", pos_labels[i]);
     setFieldEdit(wd, base + "_edit", s.pos_fields[i]);
   }
+
+  const std::string hint = topicHint(s, catalog_);
+  wd.setVisible("pos_topic_hint_label", !hint.empty()).setText("pos_topic_hint_label", hint);
 
   const auto att_labels = attitudeLabels(s.attitude_kind);
   for (size_t i = 0; i < kAttitudeFields; ++i) {

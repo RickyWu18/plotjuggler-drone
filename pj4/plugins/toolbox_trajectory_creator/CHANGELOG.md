@@ -6,7 +6,8 @@
 - First version, following `docs/trajectory_toolbox_design.md`: builds `_trajectory/<name>` (`kFrameTransforms`,
   `<world>` -> `<name>`) on the source dataset from scalar series.
 - Input series are dragged from the curve list onto a field, or several at once to fill the fields in order. x and y
-  (latitude and longitude) must come from the same topic. Choices with a few options use segmented selectors.
+  (latitude and longitude) may come from different topics of one dataset; the panel shows a hint, and y and z are
+  interpolated onto the timestamps of x. Choices with a few options use segmented selectors.
 - The trajectory name (also the TF frame) is filled with the X / Y topic name when the series is dropped, until the
   user types another name.
 - Vehicle model: none, quadcopter or fixed-wing, built from scene primitives at a size in metres and written once to
