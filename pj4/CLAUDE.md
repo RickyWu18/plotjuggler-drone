@@ -7,7 +7,7 @@ https://github.com/PlotJuggler/pj-official-plugins.
 ## Build and test
 
 ```bash
-./build.sh [--debug]   # conan install + cmake + build (PowerShell: ./build.ps1 [-Debug])
+./build.sh [--debug] [--package]   # conan install + cmake + build (PowerShell: ./build.ps1 [-Debug])
 ./test.sh              # ctest
 ```
 
@@ -25,7 +25,8 @@ types out of it. Its tests (`pj_drone_core_test`) run with `./test.sh`.
 
 ## Package
 
-`./package.sh` zips built plugins into `dist/` (after `./build.sh`). Manifests need `category` and
+`./build.sh --package [plugin...]` (PowerShell: `./build.ps1 -Package`) builds, then zips the plugins into `dist/`
+(Debug zips get a `-debug` suffix). Manifests need `category` and
 `min_sdk_required` (<= `SDK_VERSION`). `scripts/release_tools.py` is a copy of the pj-official-plugins one;
 registry submission / release tagging scripts from there were NOT ported.
 Extra files (xml, etc.) go in `plugins/<p>/resources/`; they are copied alongside the binary and manifest.

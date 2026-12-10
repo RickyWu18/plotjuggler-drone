@@ -24,7 +24,7 @@ conan remote add plotjuggler-conan https://plotjuggler.jfrog.io/artifactory/api/
 cd plotjuggler-drone/pj4
 ./build.sh            # Release; use --debug for Debug
 ./test.sh
-./package.sh          # optional: zip plugins into dist/
+./build.sh --package  # build, then zip plugins into dist/ (PowerShell: ./build.ps1 -Package)
 ```
 
 `build.sh` runs `conan install` (which fetches `plotjuggler_sdk/<SDK_VERSION>` from the remote), CMake and the build.

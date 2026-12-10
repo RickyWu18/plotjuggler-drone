@@ -7,22 +7,25 @@ Build the PJ4 drone plugins (PowerShell counterpart of build.sh).
   ./build.ps1 <plugin> [<plugin>...]  Only the named plugins (dirs under plugins/)
                                       -> build/<plugin>[+<plugin>...]/
   ./build.ps1 -Debug [...]            Debug build                 -> <the above>/debug/
+  ./build.ps1 -Package [...]          After building, zip the built plugins into dist/ (Debug zips get a -debug suffix)
   ./build.ps1 -SdkPath DIR [...]      Build against the unreleased plotjuggler_sdk checked out at DIR
                                       (conan create as plotjuggler_sdk/<DIR/VERSION>@local/dev)
 Plugins land in <build dir>/bin/.
 #>
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
-$Usage = 'Usage: ./build.ps1 [-Debug] [-SdkPath DIR] [plugin ...]'
+$Usage = 'Usage: ./build.ps1 [-Debug] [-Package] [-SdkPath DIR] [plugin ...]'
 
 # Arguments are parsed by hand (like build.sh): a param() block would bind the first plugin name positionally,
 # and a [Parameter] attribute would add PowerShell's own -Debug common parameter.
 $Debug = $false
+$Package = $false
 $SdkPath = ''
 $Plugin = @()
 for ($i = 0; $i -lt $args.Count; $i++) {
     switch -Regex ($args[$i]) {
         '^-Debug$' { $Debug = $true; break }
+        '^-Package$' { $Package = $true; break }
         '^-SdkPath$' {
             if ($i + 1 -ge $args.Count) { throw $Usage }
             $i++
@@ -100,3 +103,72 @@ if (-not $OnWindows -and (Get-Command ninja -ErrorAction SilentlyContinue)) {
 
 Invoke-Native cmake $CmakeArgs
 Invoke-Native cmake @('--build', $BuildDir, '--config', $BuildType, '-j', [Environment]::ProcessorCount)
+
+# Package exactly what was just built ($BuildDir/bin), so no build dir is ever guessed.
+# dist/<id>-<version>-<os>-<arch>[-debug].zip with a single top-level <id>/ entry (PJ requirement);
+# files in plugins/<p>/resources/ are copied into <id>/ too.
+if ($Package) {
+    if ($OnWindows) {
+        $OsLabel = 'windows'
+        $Machine = switch ($env:PROCESSOR_ARCHITECTURE) { 'AMD64' { 'x86_64' } 'ARM64' { 'aarch64' } default { $env:PROCESSOR_ARCHITECTURE } }
+    } else {
+        $OsLabel = if ($IsMacOS) { 'macos' } else { 'linux' }
+        $Machine = (& uname -m).Trim()
+    }
+    $Arch = if ($env:ARCH) { $env:ARCH } else { $Machine }
+
+    # Skip the Microsoft Store "python3" stub in WindowsApps: it is not a real interpreter.
+    $Py = foreach ($name in 'python3', 'python') {
+        $cmd = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue |
+            Where-Object { $_.Source -notmatch 'WindowsApps' } | Select-Object -First 1
+        if ($cmd) { $cmd.Source; break }
+    }
+    if (-not $Py) { throw 'python3/python not found on PATH' }
+
+    $PkgPlugins = @($Plugin)
+    if ($PkgPlugins.Count -eq 0) {
+        $PkgPlugins = @(Get-ChildItem (Join-Path $Root 'plugins') -Directory |
+                Where-Object { Test-Path (Join-Path $_.FullName 'manifest.json') } | ForEach-Object Name)
+    }
+    $Tools = Join-Path $Root 'scripts/release_tools.py'
+    $Dist = Join-Path $Root 'dist'
+
+    $ZipScript = @'
+import sys, zipfile
+from pathlib import Path
+src, dst = Path(sys.argv[1]), Path(sys.argv[2])
+dst.unlink(missing_ok=True)
+with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zf:
+    top = src.name
+    zf.writestr(top + "/", "")
+    for f in sorted(src.rglob("*")):
+        arc = f"{top}/{f.relative_to(src).as_posix()}"
+        if f.is_dir():
+            zf.writestr(arc + "/", "")
+        else:
+            zf.write(f, arc)
+print(f"Created {dst}")
+'@
+
+    foreach ($p in $PkgPlugins) {
+        $manifest = Join-Path $Root "plugins/$p/manifest.json"
+        Invoke-Native $Py @($Tools, 'validate-manifest', $manifest) | Write-Host
+        $id = (Get-Content $manifest -Raw | ConvertFrom-Json).id
+        $stage = Join-Path $Dist $id
+        if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }  # drop leftovers from earlier runs
+
+        # release_tools stages dist/<id>/ and prints the zip name on stdout (it never writes the zip itself).
+        $zipName = @(Invoke-Native $Py @($Tools, 'create-distribution-package', $p,
+                '--build-dir', (Join-Path $BuildDir 'bin'), '--output-dir', $Dist,
+                '--os-label', $OsLabel, '--arch', $Arch))[-1]
+        if ($Debug) { $zipName = $zipName -replace '\.zip$', '-debug.zip' }
+
+        $resources = Join-Path $Root "plugins/$p/resources"
+        if (Test-Path $resources) {
+            Get-ChildItem $resources -Force | Copy-Item -Destination $stage -Recurse -Force
+        }
+
+        $ZipScript | & $Py - $stage (Join-Path $Dist $zipName)
+        if ($LASTEXITCODE -ne 0) { throw "zip creation failed for $p" }
+    }
+}
