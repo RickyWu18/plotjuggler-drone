@@ -26,8 +26,13 @@ types out of it. Its tests (`pj_drone_core_test`) run with `./test.sh`.
 ## Package
 
 `./build.sh --package [plugin...]` (PowerShell: `./build.ps1 -Package`) builds, then zips the plugins into `dist/`
-(Debug zips get a `-debug` suffix). Manifests need `category` and
-`min_sdk_required` (<= `SDK_VERSION`). `scripts/release_tools.py` is a copy of the pj-official-plugins one;
-registry submission / release tagging scripts from there were NOT ported.
+(Debug builds go to `dist/debug/`), then checks them with `release_tools.py` (`validate-manifest`,
+`verify-version-consistency`, `validate-distribution-package`). Manifests need `category` and
+`min_sdk_required` (<= `SDK_VERSION`).
 Extra files (xml, etc.) go in `plugins/<p>/resources/`; they are copied alongside the binary and manifest.
 The ZIP has a single top-level `<plugin id>/` entry containing everything.
+
+`scripts/release_tools.py` is a copy of the pj-official-plugins one (registry submission / release tagging scripts
+from there were NOT ported). Its local changes are marked `pj-drone:` (plugins/ layout, `resources/` bundling, Windows
+temp-dir cleanup); re-apply them when syncing from upstream. `scripts/vendor/feature_floor_check.py` is the SDK's
+floor checker that it imports: refresh it from the SDK package whenever `SDK_VERSION` is bumped.

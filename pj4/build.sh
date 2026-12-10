@@ -4,7 +4,7 @@
 #   ./build.sh <plugin> [plugin...]  Only the named plugins (dirs under plugins/)
 #                                    -> build/<plugin>[+<plugin>...]/
 #   ./build.sh --debug [...]         Debug build                 -> <the above>/debug/
-#   ./build.sh --package [...]       After building, zip the built plugins into dist/ (Debug zips get a -debug suffix)
+#   ./build.sh --package [...]       After building, zip the built plugins into dist/ (Debug: dist/debug/)
 #   ./build.sh --sdk-path DIR [...]  Build against the unreleased plotjuggler_sdk checked out at DIR
 #                                    (conan create as plotjuggler_sdk/<DIR/VERSION>@local/dev)
 # Plugins land in <build dir>/bin/.
@@ -79,9 +79,11 @@ JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
 cmake --build "${BUILD_DIR}" --config "${BUILD_TYPE}" -j "${JOBS}"
 
 # Package exactly what was just built (BUILD_DIR/bin), so no build dir is ever guessed.
-# dist/<id>-<version>-<os>-<arch>[-debug].zip with a single top-level <id>/ entry (PJ requirement);
+# dist/<id>-<version>-<os>-<arch>.zip (Debug: dist/debug/) with a single top-level <id>/ entry (PJ requirement);
 # files in plugins/<p>/resources/ are copied into <id>/ too.
 if [[ "${PACKAGE}" == 1 ]]; then
+  DIST_DIR="${ROOT}/dist"
+  [[ "${BUILD_TYPE}" == Debug ]] && DIST_DIR="${ROOT}/dist/debug"
   case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) OS_LABEL=windows ;;
     Darwin) OS_LABEL=macos ;;
@@ -97,16 +99,16 @@ if [[ "${PACKAGE}" == 1 ]]; then
   for p in "${PKG_PLUGINS[@]}"; do
     manifest="${ROOT}/plugins/${p}/manifest.json"
     "$PY" "${TOOLS}" validate-manifest "${manifest}"
-    stage_dir="${ROOT}/dist/$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "${manifest}")"
+    id="$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "${manifest}")"
+    version="$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "${manifest}")"
+    stage_dir="${DIST_DIR}/${id}"
     rm -rf "${stage_dir}"  # drop leftovers from earlier runs so they don't end up in the ZIP
-    # release_tools stages dist/<id>/ and prints the zip name on stdout (it never writes the zip itself).
+    "$PY" "${TOOLS}" verify-version-consistency "$p" --build-dir "${BUILD_DIR}/bin" --expected-version "${version}"
+    # release_tools stages <dist>/<id>/ (binary, manifest.json, resources/) and prints the zip name on stdout;
+    # it never writes the zip itself.
     zip_name="$("$PY" "${TOOLS}" create-distribution-package "$p" \
-      --build-dir "${BUILD_DIR}/bin" --output-dir "${ROOT}/dist" --os-label "${OS_LABEL}" --arch "${ARCH}" | tail -n 1)"
-    [[ "${BUILD_TYPE}" == Debug ]] && zip_name="${zip_name%.zip}-debug.zip"
-    if [[ -d "${ROOT}/plugins/${p}/resources" ]]; then
-      cp -R "${ROOT}/plugins/${p}/resources/." "${stage_dir}/"
-    fi
-    "$PY" - "${stage_dir}" "${ROOT}/dist/${zip_name}" <<'PYEOF'
+      --build-dir "${BUILD_DIR}/bin" --output-dir "${DIST_DIR}" --os-label "${OS_LABEL}" --arch "${ARCH}" | tail -n 1)"
+    "$PY" - "${stage_dir}" "${DIST_DIR}/${zip_name}" <<'PYEOF'
 import sys, zipfile
 from pathlib import Path
 src, dst = Path(sys.argv[1]), Path(sys.argv[2])
@@ -122,5 +124,6 @@ with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.write(f, arc)
 print(f"Created {dst}")
 PYEOF
+    "$PY" "${TOOLS}" validate-distribution-package "${DIST_DIR}/${zip_name}"
   done
 fi

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copied from pj-official-plugins/scripts/release_tools.py (synced to f4940dd); modified for pj4
-# (grep "pj4:": plugin dirs live under plugins/; release-notes git paths are relative to pj4/).
+# (grep "pj-drone:": plugin dirs live under plugins/; release-notes git paths are relative to pj4/;
+# create-distribution-package also bundles plugins/<p>/resources/; validate-distribution-package
+# ignores temp-dir cleanup errors on Windows). Re-apply these when syncing from upstream.
 #
 # MIT License
 #
@@ -591,7 +593,7 @@ def format_commit_list(commits: list[tuple[str, str]]) -> str:
 def cmd_verify_version_consistency(args) -> int:
     """Fail unless the tag, manifest.json and built plugin binary report the same version (CI, after the build)."""
     script_dir = Path(__file__).parent
-    root = script_dir.parent / "plugins"  # pj4: plugins live under plugins/
+    root = script_dir.parent / "plugins"  # pj-drone: plugins live under plugins/
 
     if args.release_tag:
         parsed = parse_tag_version(args.release_tag)
@@ -719,7 +721,7 @@ def cmd_create_distribution_package(args) -> int:
     directory next to a binary.
     """
     script_dir = Path(__file__).parent
-    root = script_dir.parent / "plugins"  # pj4: plugins live under plugins/
+    root = script_dir.parent / "plugins"  # pj-drone: plugins live under plugins/
 
     if args.release_tag:
         parsed = parse_tag_version(args.release_tag)
@@ -794,6 +796,12 @@ def cmd_create_distribution_package(args) -> int:
                     dest = output_path / entry.name
                     shutil.copytree(entry, dest, dirs_exist_ok=True)
                     print(f"Bundled Python stdlib: {dest}", file=sys.stderr)
+
+    # pj-drone: plugins/<p>/resources/ (xml, etc.) is copied into the extension root as-is.
+    resources_dir = source_dir / "resources"
+    if resources_dir.is_dir():
+        shutil.copytree(resources_dir, output_path, dirs_exist_ok=True)
+        print(f"Bundled resources from {resources_dir}", file=sys.stderr)
 
     if args.os_label and args.arch:
         zip_name = f"{extension_id}-{version}-{args.os_label}-{args.arch}.zip"
@@ -920,7 +928,8 @@ def cmd_validate_distribution_package(args) -> int:
             if plugin_name and manifest_name:
                 print("Manifest consistency:")
 
-                with tempfile.TemporaryDirectory() as tmpdir:
+                # pj-drone: Windows cannot delete a DLL that ctypes still has loaded, so ignore cleanup errors.
+                with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
                     zf.extractall(tmpdir)
                     tmp_path = Path(tmpdir)
 
@@ -993,7 +1002,7 @@ def cmd_generate_release_notes(args) -> int:
     repository-wide); --include-shared lists shared build/runtime commits in a separate section.
     """
     script_dir = Path(__file__).parent
-    root = script_dir.parent  # pj4: git cwd (pj4/); plugin dirs live in root / "plugins"
+    root = script_dir.parent  # pj-drone: git cwd (pj4/); plugin dirs live in root / "plugins"
 
     parsed = parse_tag_version(args.release_tag)
     if not parsed:
@@ -1002,7 +1011,7 @@ def cmd_generate_release_notes(args) -> int:
         return 1
 
     source_name, version = parsed
-    source_dir = find_source_dir(source_name, root / "plugins")
+    source_dir = find_source_dir(source_name, root / "plugins")  # pj-drone: plugins/ layout
     if not source_dir:
         print(f"Error: Source directory not found: {source_name}", file=sys.stderr)
         return 1
@@ -1015,11 +1024,12 @@ def cmd_generate_release_notes(args) -> int:
 
     previous_tag = args.previous_tag or find_previous_release_tag(root, source_name, args.release_tag)
     revision_range = f"{previous_tag}..{args.release_tag}" if previous_tag else args.release_tag
-    plugin_commits = list_commits_for_paths(root, revision_range, [f"plugins/{source_name}"])
+    plugin_commits = list_commits_for_paths(root, revision_range, [f"plugins/{source_name}"])  # pj-drone: plugins/ layout
 
     shared_commits = []
     if args.include_shared:
         shared_paths = [
+            # pj-drone: shared paths of this repo (relative to pj4/)
             "../.github/workflows/release-pj4.yaml",
             "../core",
             "CMakeLists.txt",

@@ -7,7 +7,7 @@ Build the PJ4 drone plugins (PowerShell counterpart of build.sh).
   ./build.ps1 <plugin> [<plugin>...]  Only the named plugins (dirs under plugins/)
                                       -> build/<plugin>[+<plugin>...]/
   ./build.ps1 -Debug [...]            Debug build                 -> <the above>/debug/
-  ./build.ps1 -Package [...]          After building, zip the built plugins into dist/ (Debug zips get a -debug suffix)
+  ./build.ps1 -Package [...]          After building, zip the built plugins into dist/ (Debug: dist/debug/)
   ./build.ps1 -SdkPath DIR [...]      Build against the unreleased plotjuggler_sdk checked out at DIR
                                       (conan create as plotjuggler_sdk/<DIR/VERSION>@local/dev)
 Plugins land in <build dir>/bin/.
@@ -105,7 +105,7 @@ Invoke-Native cmake $CmakeArgs
 Invoke-Native cmake @('--build', $BuildDir, '--config', $BuildType, '-j', [Environment]::ProcessorCount)
 
 # Package exactly what was just built ($BuildDir/bin), so no build dir is ever guessed.
-# dist/<id>-<version>-<os>-<arch>[-debug].zip with a single top-level <id>/ entry (PJ requirement);
+# dist/<id>-<version>-<os>-<arch>.zip (Debug: dist/debug/) with a single top-level <id>/ entry (PJ requirement);
 # files in plugins/<p>/resources/ are copied into <id>/ too.
 if ($Package) {
     if ($OnWindows) {
@@ -132,6 +132,7 @@ if ($Package) {
     }
     $Tools = Join-Path $Root 'scripts/release_tools.py'
     $Dist = Join-Path $Root 'dist'
+    if ($Debug) { $Dist = Join-Path $Dist 'debug' }
 
     $ZipScript = @'
 import sys, zipfile
@@ -153,22 +154,26 @@ print(f"Created {dst}")
     foreach ($p in $PkgPlugins) {
         $manifest = Join-Path $Root "plugins/$p/manifest.json"
         Invoke-Native $Py @($Tools, 'validate-manifest', $manifest) | Write-Host
-        $id = (Get-Content $manifest -Raw | ConvertFrom-Json).id
+        $info = Get-Content $manifest -Raw | ConvertFrom-Json
+        $id = $info.id
+        $version = $info.version
         $stage = Join-Path $Dist $id
         if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }  # drop leftovers from earlier runs
 
-        # release_tools stages dist/<id>/ and prints the zip name on stdout (it never writes the zip itself).
+        $binDir = Join-Path $BuildDir 'bin'
+        Invoke-Native $Py @($Tools, 'verify-version-consistency', $p, '--build-dir', $binDir,
+            '--expected-version', $version) | Write-Host
+
+        # release_tools stages dist/<id>/ (binary, manifest.json, resources/) and prints the zip name on stdout;
+        # it never writes the zip itself.
         $zipName = @(Invoke-Native $Py @($Tools, 'create-distribution-package', $p,
-                '--build-dir', (Join-Path $BuildDir 'bin'), '--output-dir', $Dist,
+                '--build-dir', $binDir, '--output-dir', $Dist,
                 '--os-label', $OsLabel, '--arch', $Arch))[-1]
-        if ($Debug) { $zipName = $zipName -replace '\.zip$', '-debug.zip' }
+        $zipPath = Join-Path $Dist $zipName
 
-        $resources = Join-Path $Root "plugins/$p/resources"
-        if (Test-Path $resources) {
-            Get-ChildItem $resources -Force | Copy-Item -Destination $stage -Recurse -Force
-        }
-
-        $ZipScript | & $Py - $stage (Join-Path $Dist $zipName)
+        $ZipScript | & $Py - $stage $zipPath
         if ($LASTEXITCODE -ne 0) { throw "zip creation failed for $p" }
+
+        Invoke-Native $Py @($Tools, 'validate-distribution-package', $zipPath) | Write-Host
     }
 }
