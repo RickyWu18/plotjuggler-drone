@@ -7,10 +7,13 @@
 #   ./build.sh --package [...]       After building, zip the built plugins into dist/ (Debug: dist/debug/)
 #   ./build.sh --sdk-path DIR [...]  Build against the unreleased plotjuggler_sdk checked out at DIR
 #                                    (conan create as plotjuggler_sdk/<DIR/VERSION>@local/dev)
+#   ./build.sh --clean [build|dist|all]
+#                                    Delete build/ (default), dist/, or both (every scope and config), then exit;
+#                                    builds nothing
 # Plugins land in <build dir>/bin/.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-USAGE="Usage: ./build.sh [--debug] [--package] [--sdk-path DIR] [plugin ...]"
+USAGE="Usage: ./build.sh [--debug] [--package] [--sdk-path DIR] [plugin ...] | ./build.sh --clean [build|dist|all]"
 
 BUILD_TYPE=Release
 DEBUG_SUFFIX=
@@ -19,6 +22,17 @@ PACKAGE=0
 PLUGINS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --clean)
+      [[ $# -le 2 ]] || { echo "${USAGE}"; exit 1; }
+      case "${2:-build}" in
+        build) rm -rf "${ROOT}/build" ;;
+        dist) rm -rf "${ROOT}/dist" ;;
+        all) rm -rf "${ROOT}/build" "${ROOT}/dist" ;;
+        *) echo "${USAGE}"; exit 1 ;;
+      esac
+      echo "build.sh: cleaned ${2:-build}"
+      exit 0
+      ;;
     --debug) BUILD_TYPE=Debug; DEBUG_SUFFIX=/debug ;;
     --package) PACKAGE=1 ;;
     --sdk-path)

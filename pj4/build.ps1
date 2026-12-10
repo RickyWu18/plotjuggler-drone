@@ -10,11 +10,22 @@ Build the PJ4 drone plugins (PowerShell counterpart of build.sh).
   ./build.ps1 -Package [...]          After building, zip the built plugins into dist/ (Debug: dist/debug/)
   ./build.ps1 -SdkPath DIR [...]      Build against the unreleased plotjuggler_sdk checked out at DIR
                                       (conan create as plotjuggler_sdk/<DIR/VERSION>@local/dev)
+  ./build.ps1 -Clean [build|dist|all] Delete build/ (default), dist/, or both (every scope and config), then exit;
+                                      builds nothing
 Plugins land in <build dir>/bin/.
 #>
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
-$Usage = 'Usage: ./build.ps1 [-Debug] [-Package] [-SdkPath DIR] [plugin ...]'
+$Usage = 'Usage: ./build.ps1 [-Debug] [-Package] [-SdkPath DIR] [plugin ...] | ./build.ps1 -Clean [build|dist|all]'
+
+if ($args.Count -gt 0 -and $args[0] -eq '-Clean') {
+    $target = if ($args.Count -ge 2) { $args[1] } else { 'build' }
+    if ($args.Count -gt 2 -or $target -notin 'build', 'dist', 'all') { throw $Usage }
+    $dirs = switch ($target) { 'build' { @('build') } 'dist' { @('dist') } 'all' { @('build', 'dist') } }
+    foreach ($dir in $dirs) { Remove-Item (Join-Path $Root $dir) -Recurse -Force -ErrorAction SilentlyContinue }
+    Write-Host "build.ps1: cleaned $target"
+    exit 0
+}
 
 # Arguments are parsed by hand (like build.sh): a param() block would bind the first plugin name positionally,
 # and a [Parameter] attribute would add PowerShell's own -Debug common parameter.

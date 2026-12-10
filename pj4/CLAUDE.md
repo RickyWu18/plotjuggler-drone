@@ -9,6 +9,7 @@ https://github.com/PlotJuggler/pj-official-plugins.
 ```bash
 ./build.sh [--debug] [--package]   # conan install + cmake + build (PowerShell: ./build.ps1 [-Debug])
 ./test.sh              # ctest
+./build.sh --clean [build|dist|all]   # delete build/ (default), dist/ or both (PowerShell: ./build.ps1 -Clean [...])
 ```
 
 - Bump the SDK by editing `SDK_VERSION`; `conan install` fetches it from the remote.
