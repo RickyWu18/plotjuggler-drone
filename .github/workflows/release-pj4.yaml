@@ -2,16 +2,23 @@ name: Release PJ4
 
 # Same model as PlotJuggler/pj-official-plugins: one release per plugin, tagged <plugin_dir>/vX.Y.Z
 # (e.g. data_load_ardupilot/v0.1.0, data_stream_mavlink/v0.1.0). The tag's version must match the
-# plugin's manifest.json and only that plugin is built. workflow_dispatch builds + tests every
-# plugin but publishes nothing.
+# plugin's manifest.json and only that plugin is built. workflow_dispatch builds, tests, packages and
+# validates the chosen plugin (every plugin when the input is empty) and uploads the ZIPs as workflow
+# artifacts; it publishes no release.
 
 on:
   workflow_dispatch:
+    inputs:
+      plugin:
+        description: 'One plugin dir under pj4/plugins/ to build and package (empty = all plugins; several names are not supported)'
+        required: false
+        default: ''
+        type: string
   push:
     tags: ['*/v*']
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.plugin }}
   cancel-in-progress: true
 
 defaults:
@@ -52,15 +59,21 @@ jobs:
         with:
           submodules: recursive
 
-      # Tag <plugin>/vX.Y.Z -> build only that plugin; workflow_dispatch -> everything.
+      # Tag <plugin>/vX.Y.Z -> build only that plugin; workflow_dispatch -> the plugin input, or everything.
       - name: Resolve build scope
         id: scope
+        env:
+          INPUT_PLUGIN: ${{ inputs.plugin }}
         run: |
           if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" == */* ]]; then
             PLUGIN="${GITHUB_REF_NAME%%/*}"
             [[ -f "plugins/${PLUGIN}/manifest.json" ]] || { echo "::error::Unknown plugin '${PLUGIN}' in tag ${GITHUB_REF_NAME}"; exit 1; }
             echo "plugin=${PLUGIN}" >> "$GITHUB_OUTPUT"
             echo "build_dir=build/${PLUGIN}" >> "$GITHUB_OUTPUT"
+          elif [[ -n "${INPUT_PLUGIN}" ]]; then
+            [[ -f "plugins/${INPUT_PLUGIN}/manifest.json" ]] || { echo "::error::Unknown plugin '${INPUT_PLUGIN}' (no plugins/${INPUT_PLUGIN}/manifest.json)"; exit 1; }
+            echo "plugin=${INPUT_PLUGIN}" >> "$GITHUB_OUTPUT"
+            echo "build_dir=build/${INPUT_PLUGIN}" >> "$GITHUB_OUTPUT"
           else
             echo "plugin=" >> "$GITHUB_OUTPUT"
             echo "build_dir=build/all" >> "$GITHUB_OUTPUT"
@@ -103,6 +116,19 @@ jobs:
 
       - name: Test
         run: ctest --test-dir "${{ steps.scope.outputs.build_dir }}" -C Release -V --output-on-failure
+
+      # Manual run: same packaging and validation as a local ./build.sh --package (re-uses the build above).
+      - name: Package and validate (manual run)
+        if: github.event_name == 'workflow_dispatch'
+        run: ./build.sh --package ${{ steps.scope.outputs.plugin }}
+
+      - name: Upload ZIPs (manual run)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: plugins-${{ steps.scope.outputs.plugin || 'all' }}-${{ matrix.os_label }}-${{ matrix.arch }}
+          path: pj4/dist/*.zip
+          if-no-files-found: error
 
       - name: Verify plugin version
         if: startsWith(github.ref, 'refs/tags/')
