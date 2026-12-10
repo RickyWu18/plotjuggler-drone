@@ -4,20 +4,37 @@
 #   ./build.sh <plugin> [plugin...]  Only the named plugins (dirs under plugins/)
 #                                    -> build/<plugin>[+<plugin>...]/
 #   ./build.sh --debug [...]         Debug build                 -> <the above>/debug/
+#   ./build.sh --package [...]       After building, zip the built plugins into dist/ (Debug: dist/debug/)
 #   ./build.sh --sdk-path DIR [...]  Build against the unreleased plotjuggler_sdk checked out at DIR
 #                                    (conan create as plotjuggler_sdk/<DIR/VERSION>@local/dev)
+#   ./build.sh --clean [build|dist|all]
+#                                    Delete build/ (default), dist/, or both (every scope and config), then exit;
+#                                    builds nothing
 # Plugins land in <build dir>/bin/.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-USAGE="Usage: ./build.sh [--debug] [--sdk-path DIR] [plugin ...]"
+USAGE="Usage: ./build.sh [--debug] [--package] [--sdk-path DIR] [plugin ...] | ./build.sh --clean [build|dist|all]"
 
 BUILD_TYPE=Release
 DEBUG_SUFFIX=
 SDK_PATH=
+PACKAGE=0
 PLUGINS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --clean)
+      [[ $# -le 2 ]] || { echo "${USAGE}"; exit 1; }
+      case "${2:-build}" in
+        build) rm -rf "${ROOT}/build" ;;
+        dist) rm -rf "${ROOT}/dist" ;;
+        all) rm -rf "${ROOT}/build" "${ROOT}/dist" ;;
+        *) echo "${USAGE}"; exit 1 ;;
+      esac
+      echo "build.sh: cleaned ${2:-build}"
+      exit 0
+      ;;
     --debug) BUILD_TYPE=Debug; DEBUG_SUFFIX=/debug ;;
+    --package) PACKAGE=1 ;;
     --sdk-path)
       [[ $# -ge 2 ]] || { echo "${USAGE}"; exit 1; }
       SDK_PATH="$2"; shift
@@ -74,3 +91,53 @@ cmake -S "${ROOT}" -B "${BUILD_DIR}" ${GEN_ARGS[@]+"${GEN_ARGS[@]}"} \
 # nproc is GNU coreutils (absent on macOS); fall back to sysctl, then to 4.
 JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
 cmake --build "${BUILD_DIR}" --config "${BUILD_TYPE}" -j "${JOBS}"
+
+# Package exactly what was just built (BUILD_DIR/bin), so no build dir is ever guessed.
+# dist/<id>-<version>-<os>-<arch>.zip (Debug: dist/debug/) with a single top-level <id>/ entry (PJ requirement);
+# files in plugins/<p>/resources/ are copied into <id>/ too.
+if [[ "${PACKAGE}" == 1 ]]; then
+  DIST_DIR="${ROOT}/dist"
+  [[ "${BUILD_TYPE}" == Debug ]] && DIST_DIR="${ROOT}/dist/debug"
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) OS_LABEL=windows ;;
+    Darwin) OS_LABEL=macos ;;
+    *) OS_LABEL=linux ;;
+  esac
+  ARCH="${ARCH:-$(uname -m | sed 's/AMD64/x86_64/')}"
+  PY="$(command -v python3 || command -v python)"
+  TOOLS="${ROOT}/scripts/release_tools.py"
+  PKG_PLUGINS=(${PLUGINS[@]+"${PLUGINS[@]}"})
+  if [[ ${#PKG_PLUGINS[@]} -eq 0 ]]; then
+    for d in "${ROOT}"/plugins/*/; do [[ -f "${d}manifest.json" ]] && PKG_PLUGINS+=("$(basename "$d")"); done
+  fi
+  for p in "${PKG_PLUGINS[@]}"; do
+    manifest="${ROOT}/plugins/${p}/manifest.json"
+    "$PY" "${TOOLS}" validate-manifest "${manifest}"
+    id="$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "${manifest}")"
+    version="$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "${manifest}")"
+    stage_dir="${DIST_DIR}/${id}"
+    rm -rf "${stage_dir}"  # drop leftovers from earlier runs so they don't end up in the ZIP
+    "$PY" "${TOOLS}" verify-version-consistency "$p" --build-dir "${BUILD_DIR}/bin" --expected-version "${version}"
+    # release_tools stages <dist>/<id>/ (binary, manifest.json, resources/) and prints the zip name on stdout;
+    # it never writes the zip itself.
+    zip_name="$("$PY" "${TOOLS}" create-distribution-package "$p" \
+      --build-dir "${BUILD_DIR}/bin" --output-dir "${DIST_DIR}" --os-label "${OS_LABEL}" --arch "${ARCH}" | tail -n 1)"
+    "$PY" - "${stage_dir}" "${DIST_DIR}/${zip_name}" <<'PYEOF'
+import sys, zipfile
+from pathlib import Path
+src, dst = Path(sys.argv[1]), Path(sys.argv[2])
+dst.unlink(missing_ok=True)
+with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zf:
+    top = src.name
+    zf.writestr(top + "/", "")
+    for f in sorted(src.rglob("*")):
+        arc = f"{top}/{f.relative_to(src).as_posix()}"
+        if f.is_dir():
+            zf.writestr(arc + "/", "")
+        else:
+            zf.write(f, arc)
+print(f"Created {dst}")
+PYEOF
+    "$PY" "${TOOLS}" validate-distribution-package "${DIST_DIR}/${zip_name}"
+  done
+fi
