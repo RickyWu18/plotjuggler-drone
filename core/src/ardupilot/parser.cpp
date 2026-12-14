@@ -17,6 +17,7 @@ namespace {
 constexpr uint8_t kHeadByte1 = 0xA3;
 constexpr uint8_t kHeadByte2 = 0x95;
 constexpr uint8_t kFmtMsgId = 128;
+constexpr char kInstanceUnitId = '#';  // FMTU unit id ArduPilot gives a message's instance column
 constexpr size_t kFmtPayloadLen = 86;
 
 // Files whose assembled extent is larger than this are not indexed. Nothing is allocated for them any more;
@@ -157,8 +158,17 @@ void Parser::finalizeDef(MessageDef& def) {
 
   def.delivered_idx.clear();
   for (size_t i = 0; i < def.fields.size(); i++) {
-    if (!def.fields[i].is_array) {
+    const FieldDef& f = def.fields[i];
+    if (!f.is_array) {
       def.delivered_idx.push_back(i);
+    }
+
+    // The instance column is the one FMTU gives the "#" unit id. FMTU may come after the first data packet
+    // (the group is declared now, so it cannot be waited for), hence the label as a fallback.
+    const bool is_instance_label = f.label == "I" || f.label == "Instance" || f.label == "Inst";
+    if (def.instance_idx < 0 && (f.unit_id == kInstanceUnitId || is_instance_label) &&
+        (f.fmt_char == 'B' || f.fmt_char == 'M')) {
+      def.instance_idx = static_cast<int>(i);
     }
   }
 
@@ -296,10 +306,6 @@ Parser::MessageDef Parser::buildMessageDef(const uint8_t* payload86) {
 
     if (c == 'Q' && field.label == "TimeUS") {
       def.timestamp_idx = static_cast<int>(i);
-    }
-
-    if ((c == 'B' || c == 'M') && (field.label == "I" || field.label == "Instance" || field.label == "Inst")) {
-      def.instance_idx = static_cast<int>(i);
     }
 
     if (def.name == "MODE" && field.label == "Mode" && (c == 'B' || c == 'M')) {
