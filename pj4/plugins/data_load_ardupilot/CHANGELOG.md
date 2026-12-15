@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-15
+
+### Fixed
+- The instance column of a multi-instance message is found by the `#` unit that the log's FMTU gives it, whatever its
+  label, so such messages are split into one topic per instance. When the FMTU comes after the first data packet, the
+  labels `I`, `Instance` and `Inst` still identify the column.
+
 ## [1.3.0] - 2026-11-29
 
 ### Added
