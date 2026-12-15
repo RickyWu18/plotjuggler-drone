@@ -427,6 +427,21 @@ TEST(ArdupilotParser, ImplicitFormatScalingIsDeliveredAsDouble) {
   EXPECT_DOUBLE_EQ(std::get<double>(sink.rows[0].values[2]), 47.3);
 }
 
+// Declares UNIT '#' = "instance" and an FMTU giving `unit_ids` to message `msg_type` (FMT ids 202/203 are used).
+static void declareInstanceUnit(std::vector<uint8_t>& log, uint8_t msg_type, const char* unit_ids) {
+  fmt(log, 202, 76, "UNIT", "QbZ", "TimeUS,Id,Label");
+  fmt(log, 203, 44, "FMTU", "QBNN", "TimeUS,FmtType,UnitIds,MultIds");
+  header(log, 202);
+  put<uint64_t>(log, 0);
+  put<int8_t>(log, '#');
+  putStr(log, "instance", 64);
+  header(log, 203);
+  put<uint64_t>(log, 0);
+  put<uint8_t>(log, msg_type);
+  putStr(log, unit_ids, 16);
+  putStr(log, "", 16);
+}
+
 TEST(ArdupilotParser, FmtuUnitsAndMultipliersApply) {
   std::vector<uint8_t> log;
   // UNIT: "QbZ" TimeUS,Id,Label (3+8+1+64 = 76); FMTU: "QBNN" TimeUS,FmtType,UnitIds,MultIds (3+8+1+16+16 = 44)
@@ -460,10 +475,30 @@ TEST(ArdupilotParser, FmtuUnitsAndMultipliersApply) {
   EXPECT_EQ(sink.rows[0].ts_ns, 2000000000);  // timestamp keeps full precision regardless of scaling
 }
 
+TEST(ArdupilotParser, InstanceLabelStillSplitsGroupsWhenFmtuComesAfterTheData) {
+  // FMTU can follow the first data packet; the label then identifies the instance column
+  std::vector<uint8_t> log;
+  fmt(log, 152, 16, "XYZ", "QBf", "TimeUS,Inst,V");
+  const uint8_t instances[] = {0, 1};
+  for (const uint8_t inst : instances) {
+    header(log, 152);
+    put<uint64_t>(log, 10);
+    put<uint8_t>(log, inst);
+    put<float>(log, 1.0F);
+  }
+
+  RecordingSink sink;
+  Parser parser(log.data(), log.size(), {}, &sink);
+  ASSERT_EQ(sink.groups.size(), 2U);
+  EXPECT_EQ(sink.groups[0].name, "XYZ/0");
+  EXPECT_EQ(sink.groups[1].name, "XYZ/1");
+}
+
 TEST(ArdupilotParser, InstancesGetOwnGroups) {
   // "QBf" TimeUS,I,V (3 + 8 + 1 + 4 = 16)
   std::vector<uint8_t> log;
   fmt(log, 150, 16, "GPS", "QBf", "TimeUS,I,V");
+  declareInstanceUnit(log, 150, "s#-");
   const uint8_t instances[] = {0, 1, 0};
   for (const uint8_t inst : instances) {
     header(log, 150);
@@ -490,10 +525,11 @@ TEST(ArdupilotParser, InstancesGetOwnGroups) {
   }
 }
 
-TEST(ArdupilotParser, InstanceLabelInstSplitsBatteriesIntoGroups) {
-  // Recent firmware labels the BAT instance column "Inst" rather than "I" (TimeUS,Inst,Volt = 3 + 8 + 1 + 4 = 16)
+TEST(ArdupilotParser, InstanceIsTheFieldWithHashUnitRegardlessOfLabel) {
+  // The instance column is recognised by its "#" unit, not its label (TimeUS,Whatever,Volt = 3 + 8 + 1 + 4 = 16)
   std::vector<uint8_t> log;
-  fmt(log, 151, 16, "BAT", "QBf", "TimeUS,Inst,Volt");
+  fmt(log, 151, 16, "BAT", "QBf", "TimeUS,Whatever,Volt");
+  declareInstanceUnit(log, 151, "s#-");
   const uint8_t instances[] = {0, 1};
   for (const uint8_t inst : instances) {
     header(log, 151);
