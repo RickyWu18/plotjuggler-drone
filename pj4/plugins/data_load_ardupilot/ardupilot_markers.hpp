@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-#include "pj_drone_core/ardupilot/parser.hpp"
+#include "pj_drone_core/ardupilot_new/extract.hpp"
 
 namespace ardupilot_detail {
 
@@ -26,9 +26,9 @@ struct MarkerSeries {
 
 /// What the parser collected from the MSG, MODE and ARM messages. `log_end_ns` is where open-ended spans stop.
 struct MarkerSource {
-  const std::vector<pj_drone::ardupilot::LogMessage>& messages;
-  const std::vector<pj_drone::ardupilot::ModeChange>& modes;
-  const std::vector<pj_drone::ardupilot::ArmChange>& arming;
+  const std::vector<pj_drone::ardupilot_new::LogMessage>& messages;
+  const std::vector<pj_drone::ardupilot_new::ModeChange>& modes;
+  const std::vector<pj_drone::ardupilot_new::ArmChange>& arming;
   int64_t log_end_ns = 0;
 };
 

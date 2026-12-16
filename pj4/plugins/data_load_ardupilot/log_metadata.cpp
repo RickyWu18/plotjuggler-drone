@@ -9,7 +9,7 @@
 
 namespace ardupilot_detail {
 
-namespace ap = pj_drone::ardupilot;
+namespace ap = pj_drone::ardupilot_new;
 
 namespace {
 

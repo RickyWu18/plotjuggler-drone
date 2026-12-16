@@ -25,7 +25,7 @@ PJ::sdk::Log::Level logLevelOf(int mav_severity) {
   }
 }
 
-PJ::sdk::Log toLog(const pj_drone::ardupilot::LogMessage& message) {
+PJ::sdk::Log toLog(const pj_drone::ardupilot_new::LogMessage& message) {
   PJ::sdk::Log log;
   log.timestamp_ns = message.timestamp_ns;
   log.level = logLevelOf(message.severity);
@@ -35,7 +35,7 @@ PJ::sdk::Log toLog(const pj_drone::ardupilot::LogMessage& message) {
 
 PJ::Status publishLogs(
     const PJ::sdk::SourceObjectWriteHostView& object_host,
-    const std::vector<pj_drone::ardupilot::LogMessage>& messages) {
+    const std::vector<pj_drone::ardupilot_new::LogMessage>& messages) {
   if (messages.empty()) {
     return PJ::okStatus();
   }
@@ -43,7 +43,7 @@ PJ::Status publishLogs(
   if (!topic) {
     return PJ::unexpected(topic.error());
   }
-  for (const pj_drone::ardupilot::LogMessage& message : messages) {
+  for (const pj_drone::ardupilot_new::LogMessage& message : messages) {
     const PJ::sdk::Log log = toLog(message);
     const std::vector<uint8_t> bytes = PJ::serializeLog(log);
     const auto pushed = object_host.pushOwned(

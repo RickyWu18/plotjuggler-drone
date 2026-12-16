@@ -8,11 +8,11 @@
 #include <sstream>
 #include <system_error>
 
-#include "pj_drone_core/ardupilot/mode_xml.hpp"
+#include "pj_drone_core/ardupilot_new/common/mode_xml.hpp"
 
 namespace ardupilot_detail {
 
-namespace ap = pj_drone::ardupilot;
+namespace ap = pj_drone::ardupilot_new;
 
 namespace {
 

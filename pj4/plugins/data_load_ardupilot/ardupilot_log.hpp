@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-#include "pj_drone_core/ardupilot/parser.hpp"
+#include "pj_drone_core/ardupilot_new/extract.hpp"
 
 namespace ardupilot_detail {
 
@@ -19,11 +19,11 @@ inline constexpr std::string_view kLogTopic = "_views/messages";
 PJ::sdk::Log::Level logLevelOf(int mav_severity);
 
 /// The Log for one MSG message. `source` and `category` are left empty: the log says neither.
-PJ::sdk::Log toLog(const pj_drone::ardupilot::LogMessage& message);
+PJ::sdk::Log toLog(const pj_drone::ardupilot_new::LogMessage& message);
 
 /// Registers the topic and pushes one Log object per message. Does nothing for an empty list. Returns the first error.
 PJ::Status publishLogs(
     const PJ::sdk::SourceObjectWriteHostView& object_host,
-    const std::vector<pj_drone::ardupilot::LogMessage>& messages);
+    const std::vector<pj_drone::ardupilot_new::LogMessage>& messages);
 
 }  // namespace ardupilot_detail

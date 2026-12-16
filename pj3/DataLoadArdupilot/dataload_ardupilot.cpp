@@ -16,12 +16,14 @@
 #include <stdexcept>
 
 #include "ardupilot_info_dialog.h"
-#include "pj_drone_core/ardupilot/parser.hpp"
+#include "pj_drone_core/ardupilot_new/decode.hpp"
+#include "pj_drone_core/ardupilot_new/extract.hpp"
+#include "pj_drone_core/ardupilot_new/prescan.hpp"
 #include "pj_drone_core/io/mapped_file.hpp"
-#include "plot_map_sink.h"
+#include "plot_map_topic_sink.h"
 #include "qt_path.h"
 
-namespace ap = pj_drone::ardupilot;
+namespace ap = pj_drone::ardupilot_new;
 
 const std::vector<const char*>& DataLoadArdupilot::compatibleFileExtensions() const {
   static std::vector<const char*> exts = {"BIN"};
@@ -91,37 +93,54 @@ bool DataLoadArdupilot::readDataFromFile(PJ::FileLoadInfo* info, PJ::PlotDataMap
   QElapsedTimer load_timer;   // total load time for Debug tab
   parse_timer.start();
   load_timer.start();
-  PlotMapSink sink(dest, official_compat);
 
-  ap::ParserOptions options;
-  options.load_files = load_files;
-  options.hash_instance = official_compat;
-  options.apply_gps_time = true;
-  options.progress = [&](size_t pos, size_t total) -> bool {
+  // Two walks share the progress bar: the prescan reads the log's schemas, instances, GPS time and vehicle (the first
+  // half); the decode then writes every sample into the data map, gathering the parameters, messages and, when asked,
+  // the embedded files on the way (the second half).
+  const auto report = [&](size_t done, size_t of) -> bool {
     if (parse_timer.elapsed() < 50) {
       return true;
     }
     parse_timer.restart();
-    progress_dialog.setValue(static_cast<int>(100.0 * pos / total));
+    progress_dialog.setValue(static_cast<int>(100.0 * done / of));
     QApplication::processEvents();
     return !progress_dialog.wasCanceled();
   };
+  const ap::ByteSpan log{mapped.data(), mapped.size()};
 
-  ap::Parser parser(mapped.data(), mapped.size(), std::move(options), &sink);
+  ap::ScanOptions scan_options;
+  scan_options.progress = [&](size_t pos, size_t total) { return report(pos, total * 2); };
+  const ap::LogInfo log_info = ap::prescan(log, scan_options);
+  if (log_info.status != ap::Status::kOk) {
+    return false;  // cancelled: nothing was written yet
+  }
 
-  if (parser.result() != ap::Parser::Result::kOk) {
+  ap::CollectOptions collect;
+  collect.want = ap::Want::kParameters | ap::Want::kMessages | (load_files ? ap::Want::kFiles : ap::Want::kNone);
+  collect.use_gps_time = true;
+  ap::BuiltinCollectors collectors(collect);
+
+  PlotMapTopicSink sink(dest, official_compat);
+  ap::DecodeOptions options;
+  options.hash_instance = official_compat;
+  options.use_gps_time = true;
+  options.progress = [&](size_t pos, size_t total) { return report(total + pos, total * 2); };
+
+  const ap::DecodeResult decoded = ap::decode(log, log_info, options, sink, collectors.collectors());
+  if (decoded.status != ap::Status::kOk) {
     dest.clear();  // the sink writes through: partial data may already be in dest
     return false;
   }
+  const ap::Extracted extracted = collectors.take();
 
   ApLoadStats stats;
   stats.load_ms = load_timer.elapsed();
   stats.file_size = static_cast<qint64>(mapped.size());
-  stats.total_samples = parser.totalSamples();
-  stats.series_count = parser.seriesCount();
+  stats.total_samples = decoded.samples;
+  stats.series_count = decoded.series;
 
   auto* dlg = new ArdupilotInfoDialog(
-      parser.parameters(), parser.embeddedFiles(), parser.logMessages(), info->filename, stats, main_window);
+      extracted.parameters, extracted.files, extracted.messages, info->filename, stats, main_window);
   dlg->setWindowTitle(QString("ArduPilot log: %1").arg(QFileInfo(info->filename).fileName()));
   dlg->setAttribute(Qt::WA_DeleteOnClose);
   dlg->restoreSettings();

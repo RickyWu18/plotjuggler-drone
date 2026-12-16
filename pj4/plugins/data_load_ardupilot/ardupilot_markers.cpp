@@ -12,7 +12,7 @@ namespace ardupilot_detail {
 
 namespace {
 
-namespace ap = pj_drone::ardupilot;
+namespace ap = pj_drone::ardupilot_new;
 using PJ::sdk::MarkerKind;
 using PJ::sdk::MarkerSeverity;
 using PJ::sdk::PlotMarker;

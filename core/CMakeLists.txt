@@ -41,6 +41,19 @@ add_custom_command(
   VERBATIM)
 
 add_library(pj_drone_core STATIC
+  src/ardupilot_new/collectors/builtin_collectors.cpp
+  src/ardupilot_new/decode.cpp
+  src/ardupilot_new/extract.cpp
+  src/ardupilot_new/log_tools.cpp
+  src/ardupilot_new/common/embedded_file.cpp
+  src/ardupilot_new/common/gps_time.cpp
+  src/ardupilot_new/common/log_metadata.cpp
+  src/ardupilot_new/common/mode_xml.cpp
+  src/ardupilot_new/common/mode_table.cpp
+  src/ardupilot_new/prescan.cpp
+  src/ardupilot_new/common/schema.cpp
+  src/ardupilot_new/common/value_codec.cpp
+  src/ardupilot_new/common/vehicle.cpp
   src/ardupilot/parser.cpp
   src/ardupilot/deferred_modes.cpp
   src/ardupilot/log_metadata.cpp
@@ -85,6 +98,14 @@ endif()
 if(PJ_BUILD_TESTS)
   find_package(GTest REQUIRED)
   add_executable(pj_drone_core_test
+    tests/ardupilot_new/decode_test.cpp
+    tests/ardupilot_new/extract_test.cpp
+    tests/ardupilot_new/log_tools_test.cpp
+    tests/ardupilot_new/common/gps_time_test.cpp
+    tests/ardupilot_new/common/mode_xml_test.cpp
+    tests/ardupilot_new/prescan_test.cpp
+    tests/ardupilot_new/common/schema_test.cpp
+    tests/ardupilot_new/common/vehicle_test.cpp
     tests/ardupilot_parser_test.cpp
     tests/log_metadata_test.cpp
     tests/log_tools_test.cpp
@@ -93,10 +114,16 @@ if(PJ_BUILD_TESTS)
     tests/serial_ports_test.cpp
     tests/sha256_test.cpp
     tests/vehicle_test.cpp)
-  target_compile_definitions(pj_drone_core_test PRIVATE PJ_ARDUPILOTMEGA_XML="${PJ_MODE_TABLES_XML}")
+  target_compile_definitions(pj_drone_core_test PRIVATE PJ_ARDUPILOTMEGA_XML="${PJ_MODE_TABLES_XML}"
+                             PJ_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/..")
   target_compile_options(pj_drone_core_test PRIVATE ${PJ_WARNING_FLAGS})
   target_include_directories(pj_drone_core_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_include_directories(pj_drone_core_test SYSTEM PRIVATE ${PJ_MAVLINK_INCLUDE_DIR})
   target_link_libraries(pj_drone_core_test PRIVATE pj_drone::core GTest::gtest_main)
   add_test(NAME pj_drone_core_test COMMAND pj_drone_core_test)
+
+  # pj_drone_ardupilot_compare <log.BIN>: old Parser vs new prescan + decode on one log, speed and result.
+  add_executable(pj_drone_ardupilot_compare tests/ardupilot_new/compare_tool.cpp)
+  target_compile_options(pj_drone_ardupilot_compare PRIVATE ${PJ_WARNING_FLAGS})
+  target_link_libraries(pj_drone_ardupilot_compare PRIVATE pj_drone::core)
 endif()

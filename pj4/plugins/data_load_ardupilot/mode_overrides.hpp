@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <string>
 
-#include "pj_drone_core/ardupilot/mode_xml.hpp"
+#include "pj_drone_core/ardupilot_new/common/mode_xml.hpp"
 
 namespace ardupilot_detail {
 
@@ -21,8 +21,8 @@ namespace ardupilot_detail {
 /// `match` (optional, default "") is looked for in the log's firmware string; `modes` (required, not empty) maps a
 /// mode number (0-255) to its name. Unknown keys are ignored.
 ///
-/// XML: a MAVLink `ardupilotmega.xml`, see pj_drone::ardupilot::parseMavlinkModeXml. Enums the file lacks are skipped
-/// (those vehicles keep the built-in names).
-pj_drone::ardupilot::ModeOverridesResult loadModeOverrides(const std::filesystem::path& path);
+/// XML: a MAVLink `ardupilotmega.xml`, see pj_drone::ardupilot_new::parseMavlinkModeXml. Enums the file lacks are
+/// skipped (those vehicles keep the built-in names).
+pj_drone::ardupilot_new::ModeOverridesResult loadModeOverrides(const std::filesystem::path& path);
 
 }  // namespace ardupilot_detail

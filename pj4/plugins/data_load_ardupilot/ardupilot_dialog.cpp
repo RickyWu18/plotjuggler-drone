@@ -11,12 +11,12 @@
 #include "ardupilot_info_ui.hpp"   // generated
 #include "ardupilot_manifest.hpp"  // generated
 #include "mode_overrides.hpp"
-#include "pj_drone_core/ardupilot/log_tools.hpp"
+#include "pj_drone_core/ardupilot_new/log_tools.hpp"
 #include "pj_drone_core/io/mapped_file.hpp"
 
 namespace ardupilot_detail {
 
-namespace ap = pj_drone::ardupilot;
+namespace ap = pj_drone::ardupilot_new;
 
 namespace {
 
@@ -351,7 +351,7 @@ std::string ArdupilotDialog::logMetadataText() const {
   if (!log_metadata_error_.empty()) {
     return "Not used (" + log_metadata_error_ + "), built-in descriptions only";
   }
-  // The same choice the import makes (see ParserOptions::log_metadata), for the log scanned so far.
+  // The same choice the import makes (see DecodeOptions::log_metadata), for the log scanned so far.
   const ap::LogMetadata* used = ap::chooseLogMetadata(userLogMetadata(), vehicle_);
   if (used != nullptr && used == userLogMetadata()) {
     return std::to_string(used->messages.size()) + " message(s) loaded" + commit(*used);
@@ -391,12 +391,14 @@ void ArdupilotDialog::scanFile() {
     return;
   }
 
-  // Metadata only: no sink, so numeric samples are not decoded.
-  ap::Parser parser(file.data(), file.size());
-  params_ = parser.parameters();
-  files_ = parser.embeddedFiles();
-  messages_ = parser.logMessages();
-  vehicle_ = parser.vehicle().type;
+  // One walk over the log: the parameters, files and messages the tabs show, and the vehicle. No samples are decoded.
+  ap::ExtractOptions options;
+  options.want = ap::Want::kParameters | ap::Want::kFiles | ap::Want::kMessages;
+  ap::ExtractResult scanned = ap::extract({file.data(), file.size()}, options);
+  params_ = std::move(scanned.data.parameters);
+  files_ = std::move(scanned.data.files);
+  messages_ = std::move(scanned.data.messages);
+  vehicle_ = scanned.info.vehicle.type;
   refilterParameters();
 }
 
