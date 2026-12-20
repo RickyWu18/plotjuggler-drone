@@ -47,18 +47,17 @@ inline bool isInteger(ValueType type) {
   return false;
 }
 
-/// Whether a field of `format` can be read as a `T`.
 template <class T>
 bool accepts(const FormatInfo& format) {
   const bool number = format.kind == FieldKind::kNumber;
   if constexpr (std::is_same_v<T, std::string_view>) {
     return format.kind == FieldKind::kString;
   } else if constexpr (std::is_same_v<T, double>) {
-    return number;  // any number, as a double
+    return number;
   } else if constexpr (std::is_same_v<T, float>) {
     return number && format.native == ValueType::kFloat32;
   } else if constexpr (std::is_same_v<T, char>) {
-    return number && format.size == 1;  // 'b' 'B' 'M': a one-byte id
+    return number && format.size == 1;
   } else if constexpr (std::is_same_v<T, uint8_t>) {
     return number && format.native == ValueType::kUint8;
   } else if constexpr (std::is_same_v<T, uint16_t>) {
@@ -66,7 +65,7 @@ bool accepts(const FormatInfo& format) {
   } else if constexpr (std::is_same_v<T, uint32_t>) {
     return number && format.native == ValueType::kUint32;
   } else if constexpr (std::is_same_v<T, int64_t>) {
-    return number && isInteger(format.native);  // any integer
+    return number && isInteger(format.native);
   } else {
     static_assert(sizeof(T) == 0, "FieldBinding: unsupported type");
     return false;
@@ -94,24 +93,16 @@ T readAs(const RowView& row, int field) {
 
 }  // namespace detail
 
-/// One field of one message, found by name and checked against the type it is read as. Bind it in
-/// Collector::wants() and read it in Collector::onRow():
-///
-///   FieldBinding<double> alt_{"BARO.Alt"};                       // required: bind() fails without it
-///   FieldBinding<std::optional<uint32_t>> checks_{"ARM.ArmChecks"};  // optional: read() gives nullopt without it
-///
-/// T is std::string_view (a string field), double (any number), float, char (a one-byte id), uint8_t, uint16_t,
-/// uint32_t (the field's native type) or int64_t (any integer), or std::optional of one of them. The binding keeps
-/// the field per message id, so one binding serves every id the message has.
+// A std::optional<T> binding still binds when the message lacks the field; read() then gives nullopt.
+// The field index is kept per message id because one message name can be defined under several ids.
 template <class T>
 class FieldBinding {
   using Value = typename detail::OptionalOf<T>::type;
   static constexpr bool kOptional = detail::OptionalOf<T>::kOptional;
-  static constexpr int16_t kUnbound = -2;  // not this binding's message
-  static constexpr int16_t kMissing = -1;  // this message, without the (optional) field
+  static constexpr int16_t kUnbound = -2;
+  static constexpr int16_t kMissing = -1;  // bound, but the optional field is absent
 
  public:
-  /// `message_dot_field` is "MESSAGE.Field", e.g. "BARO.Alt".
   explicit FieldBinding(std::string_view message_dot_field) {
     const size_t dot = message_dot_field.find('.');
     message_ = std::string(message_dot_field.substr(0, dot));
@@ -119,8 +110,6 @@ class FieldBinding {
     index_.fill(kUnbound);
   }
 
-  /// True when `layout` is this binding's message and has the field in a type T can read; for an optional binding,
-  /// true for this message whether or not it has the field.
   bool bind(const MessageLayout& layout) {
     int16_t& index = index_[layout.id];
     index = kUnbound;
@@ -139,17 +128,14 @@ class FieldBinding {
     return false;
   }
 
-  /// True when the row's message is one this binding was bound to.
   bool bound(const RowView& row) const {
     return index_[row.layout().id] != kUnbound;
   }
 
-  /// The bound field's layout in `row`'s message (where its bytes sit); the field must be there.
   const FieldLayout& field(const RowView& row) const {
     return row.layout().fields[static_cast<size_t>(index_[row.layout().id])];
   }
 
-  /// The field of `row`, whose message must be bound.
   T read(const RowView& row) const {
     const int16_t index = index_[row.layout().id];
     if constexpr (kOptional) {
@@ -166,7 +152,7 @@ class FieldBinding {
   std::array<int16_t, 256> index_;
 };
 
-/// Binds every binding to `layout` (none is skipped) and returns true when all of them bound.
+// Binds every binding, without short-circuiting, so none keeps a stale index for this id.
 template <class... Bindings>
 bool bindAll(const MessageLayout& layout, Bindings&... bindings) {
   bool all = true;

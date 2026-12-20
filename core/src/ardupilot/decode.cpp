@@ -21,12 +21,10 @@ namespace {
 constexpr size_t kNoTopic = std::numeric_limits<size_t>::max();
 constexpr size_t kMaxFields = 16;
 
-/// UNIT, MULT, FMTU and FILE describe the log itself: they never become topics.
 bool isLogMetadata(std::string_view message_name) {
   return message_name == "UNIT" || message_name == "MULT" || message_name == "FMTU" || message_name == "FILE";
 }
 
-/// How to read one delivered field out of a payload.
 struct FieldOp {
   uint16_t offset = 0;
   uint8_t size = 0;
@@ -44,19 +42,18 @@ struct FieldOp {
   }
 };
 
-/// Everything the delivery needs for one message id, resolved once from the PrescanResult.
+// Resolved once per message id so the per-row path does no lookups.
 struct MessagePlan {
-  const MessageInfo* message = nullptr;  // null: no topic for this id
+  const MessageInfo* message = nullptr;
   std::vector<FieldOp> ops;
-  int instance_offset = -1;              // payload offset of the instance column
-  int mode_offset = -1;                  // payload offset of MODE.Mode: the row gets its name as a last value
-  std::vector<std::string> mode_labels;  // by mode number; filled together with mode_offset
-  TopicDecl decl;                        // the topic(s) of the message, but for the name and the instance
-  size_t topic = kNoTopic;               // the topic of a message without instances, once declared
-  std::vector<size_t> instance_topics;   // by instance value, once declared; for a message with instances
+  int instance_offset = -1;
+  int mode_offset = -1;
+  std::vector<std::string> mode_labels;
+  TopicDecl decl;  // name and instance are filled in at declaration
+  size_t topic = kNoTopic;
+  std::vector<size_t> instance_topics;
 };
 
-/// The collector that delivers every data row to the sink. A topic is declared at its first row.
 class TopicWriter final : public Collector {
  public:
   TopicWriter(const PrescanResult& info, const DecodeOptions& options, TopicSink& sink)
@@ -64,7 +61,6 @@ class TopicWriter final : public Collector {
         gps_offset_ns_(options.use_gps_time ? info.gps_offset_ns.value_or(0) : 0),
         hash_instance_(options.hash_instance),
         mode_table_(resolveModeOverride(options.mode_overrides, info.vehicle)) {
-    // Only prepare() reads it, so it is not kept as a member.
     const LogMetadata* metadata = chooseLogMetadata(options.log_metadata, info.vehicle.type);
     for (const MessageInfo& message : info.messages()) {
       if (!isLogMetadata(message.layout.name)) {
@@ -92,14 +88,13 @@ class TopicWriter final : public Collector {
     return mode_table_;
   }
 
-  /// Only a layout the prescan described: a log that is not the prescan's delivers nothing.
+  // Guards against a log that is not the one the prescan read.
   bool wants(const MessageLayout& layout) override {
     const MessageInfo* message = plans_[layout.id].message;
     return message != nullptr && message->layout.sameDefinition(layout);
   }
 
   Action onRow(const RowView& row) override {
-    // A row without a TimeUS column takes the time of the last data row that had one.
     if (const std::optional<int64_t> time = row.timeNs()) {
       last_time_ns_ = *time;
     }
@@ -115,7 +110,7 @@ class TopicWriter final : public Collector {
     if (*topic == kNoTopic) {
       *topic = declare(plan, instance);
     }
-    std::array<SampleValue, kMaxFields + 1> values;  // the log's fields and a derived "ModeName"
+    std::array<SampleValue, kMaxFields + 1> values;  // +1 for "ModeName"
     size_t count = plan.ops.size();
     for (size_t i = 0; i < count; i++) {
       values[i] = plan.ops[i].read(payload);
@@ -129,8 +124,6 @@ class TopicWriter final : public Collector {
   }
 
  private:
-  /// Resolves how to read and name the rows of `message`; its topics are only declared at their first row.
-  /// `metadata` describes the topics (null when none applies).
   void prepare(const MessageInfo& message, const LogMetadata* metadata) {
     const MessageLayout& layout = message.layout;
     MessagePlan& plan = plans_[layout.id];
@@ -172,14 +165,14 @@ class TopicWriter final : public Collector {
       }
       decl.fields.push_back(std::move(topic_field));
     }
-    // The vehicle is known before the first row, so every MODE row is named as it is read.
+    // Labels are precomputed for all 256 values so naming a MODE row is a table lookup.
     const int mode_field = layout.name == "MODE" ? layout.findField("Mode") : -1;
     if (mode_field >= 0) {
       const FieldLayout& mode = layout.fields[static_cast<size_t>(mode_field)];
       if (mode.format->kind == FieldKind::kNumber && mode.format->native == ValueType::kUint8) {
         plan.mode_offset = mode.offset;
         for (int number = 0; number < 256; number++) {
-          plan.mode_labels.push_back(modeLabel(mode_table_, number));  // null table: every mode unknown
+          plan.mode_labels.push_back(modeLabel(mode_table_, number));
         }
         decl.fields.push_back({"ModeName", ValueType::kString, {}, {}});
       }
@@ -191,7 +184,6 @@ class TopicWriter final : public Collector {
     }
   }
 
-  /// Declares the topic of `plan`'s message, or of its `instance` (-1 for a message without instances).
   size_t declare(MessagePlan& plan, int instance) {
     TopicDecl& decl = plan.decl;
     const std::string& name = plan.message->layout.name;
@@ -205,9 +197,9 @@ class TopicWriter final : public Collector {
   TopicSink& sink_;
   const int64_t gps_offset_ns_;
   const bool hash_instance_;
-  const ModeOverride* const mode_table_;  // names the MODE rows; null when the log's vehicle has no table
+  const ModeOverride* const mode_table_;
   std::array<MessagePlan, 256> plans_;
-  std::optional<int64_t> last_time_ns_;  // of the last row that had a TimeUS column
+  std::optional<int64_t> last_time_ns_;
   size_t topic_count_ = 0;
   size_t series_count_ = 0;
   uint64_t samples_ = 0;

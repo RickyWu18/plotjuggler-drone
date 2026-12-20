@@ -18,23 +18,22 @@ namespace {
 namespace ap = pj_drone::ardupilot;
 using ardupilot_detail::HostTopicSink;
 
-/// One value the sink appended: a number or a string.
 struct Appended {
   PJ_primitive_type_t type;
   double number = 0.0;
   std::string text;
 };
 
-/// A host that remembers what the sink registered, which metadata documents it received and what rows it was given.
+// Field maps are keyed by "topic/field".
 struct FakeHost {
-  std::map<std::string, uint32_t> topics;                                 // topic name -> id
-  std::map<uint32_t, std::string> topic_names;                            // id -> topic name
-  std::map<std::string, PJ_field_handle_t> fields;                        // "topic/field" -> handle
-  std::map<std::string, std::string> topic_metadata;                      // topic name -> document
-  std::map<std::string, std::string> field_metadata;                      // "topic/field" -> document
-  std::map<uint32_t, std::string> field_names;                            // field id -> "topic/field"
-  std::vector<std::pair<int64_t, std::map<std::string, Appended>>> rows;  // timestamp, "topic/field" -> value
-  int refuse_after = -1;  // refuse metadata calls once this many succeeded; -1 = never
+  std::map<std::string, uint32_t> topics;
+  std::map<uint32_t, std::string> topic_names;
+  std::map<std::string, PJ_field_handle_t> fields;
+  std::map<std::string, std::string> topic_metadata;
+  std::map<std::string, std::string> field_metadata;
+  std::map<uint32_t, std::string> field_names;
+  std::vector<std::pair<int64_t, std::map<std::string, Appended>>> rows;
+  int refuse_after = -1;  // -1 = never
   int accepted = 0;
   bool refuse_rows = false;
 

@@ -24,14 +24,12 @@ ModeOverridesResult failure(std::string why) {
   return result;
 }
 
-// A decimal mode number from 0 to 255 and nothing else.
 [[maybe_unused]] bool parseModeNumber(std::string_view text, int* out) {
   const char* end = text.data() + text.size();
   const auto parsed = std::from_chars(text.data(), end, *out);
   return parsed.ec == std::errc() && parsed.ptr == end && *out >= 0 && *out <= 255;
 }
 
-// XML if the first character after an optional UTF-8 BOM and whitespace is '<'.
 bool looksLikeXml(std::string_view text) {
   const size_t start = text.substr(0, 3) == "\xEF\xBB\xBF" ? 3 : 0;
   const size_t first = text.find_first_not_of(" \t\r\n", start);
@@ -53,7 +51,6 @@ constexpr DialectModeEnum kDialectModeEnums[] = {
     {"SUB_MODE", VehicleType::kSub},       {"TRACKER_MODE", VehicleType::kTracker},
 };
 
-// The whitespace-collapsed text: runs of blanks become one space, none at either end.
 std::string collapseSpaces(std::string_view text) {
   std::string out;
   bool pending_space = false;
@@ -101,7 +98,7 @@ ModeOverridesResult parseMavlinkDialect(std::string_view xml) {
         return dialectFailure(std::string(known->name) + ": entry value must be an integer from 0 to 255");
       }
       std::string text = collapseSpaces(item.child("description").text().get());
-      if (text.empty()) {  // the enum name without its prefix backs the description up
+      if (text.empty()) {
         const std::string_view name = item.attribute("name").value();
         if (name.substr(0, prefix.size()) == prefix) {
           text = std::string(name.substr(prefix.size()));

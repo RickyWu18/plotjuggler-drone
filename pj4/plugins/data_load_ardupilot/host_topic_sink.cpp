@@ -13,9 +13,9 @@ namespace ap = pj_drone::ardupilot;
 
 namespace {
 
-constexpr size_t kHostDocumentLimit = 4096;  // bytes the host takes per metadata document
+constexpr size_t kHostDocumentLimit = 4096;
 constexpr size_t kMaxDescriptionBytes = 2000;
-// The margin is for the JSON around the text and for escaping, which can grow it.
+// Leaves room for the JSON wrapper and escaping, which can grow the text.
 static_assert(kMaxDescriptionBytes <= kHostDocumentLimit / 2);
 
 std::string clipDescription(const std::string& text) {
@@ -29,7 +29,6 @@ std::string clipDescription(const std::string& text) {
   return text.substr(0, end);
 }
 
-/// A topic's or field's tooltip document; a key with no value is left out.
 std::string metadataDocument(const std::string& description, const std::string& unit) {
   PJ::sdk::MetadataDocumentBuilder builder;
   if (!description.empty()) {
@@ -76,7 +75,7 @@ PJ::sdk::ValueRef toValueRef(const ap::SampleValue& value) {
 }  // namespace
 
 size_t HostTopicSink::declareTopic(const ap::TopicDecl& decl) {
-  // A topic or field the host rejects only drops that topic or column; the rest of the log still imports.
+  // A rejected topic or field drops only itself, so the rest of the log still imports.
   Topic topic;
   topic.column_count = decl.fields.size();
   auto handle = host_.ensureTopic(decl.name);
@@ -87,8 +86,7 @@ size_t HostTopicSink::declareTopic(const ap::TopicDecl& decl) {
       if (!field) {
         continue;
       }
-      // A repeated FMT label with the same type resolves to the same field; appendBoundRecord rejects a record that
-      // binds one field twice, so keep only the first column.
+      // A repeated FMT label maps to the same field, and appendBoundRecord rejects a field bound twice.
       auto same_field = [&](const PJ::sdk::FieldHandle& other) { return other.id == field->id; };
       if (std::none_of(topic.fields.begin(), topic.fields.end(), same_field)) {
         topic.columns.push_back(i);
@@ -139,7 +137,7 @@ bool HostTopicSink::append(size_t topic_id, int64_t timestamp_ns, const ap::Samp
     return false;
   }
   if (topic.fields.empty()) {
-    return true;  // nothing of this topic could be registered
+    return true;
   }
   row_.clear();
   for (size_t i = 0; i < topic.fields.size(); ++i) {

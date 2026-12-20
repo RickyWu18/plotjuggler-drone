@@ -32,7 +32,6 @@ void putChunk(std::vector<uint8_t>& out, const std::string& name, uint32_t offse
   put_str(data, 64);
 }
 
-// A log whose FILE format is defined, followed by the given (name, content) files.
 std::vector<uint8_t> buildLog(const std::vector<std::pair<std::string, std::string>>& files) {
   std::vector<uint8_t> log = {0xA3, 0x95, 128, 162, 88};
   const auto put_str = [&log](const std::string& s, size_t width) {

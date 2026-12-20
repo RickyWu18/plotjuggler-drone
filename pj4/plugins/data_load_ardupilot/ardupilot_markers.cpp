@@ -49,7 +49,7 @@ PlotMarker makeRegion(
   return marker;
 }
 
-/// Adds `key = value` to the marker's metadata, unless the log had no such field (the collectors report that as < 0).
+// Collectors report a field the log lacks as < 0.
 void addIfPresent(PlotMarker& marker, const char* key, int value) {
   if (value >= 0) {
     marker.metadata.push_back({key, std::to_string(value)});

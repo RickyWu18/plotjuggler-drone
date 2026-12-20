@@ -21,7 +21,6 @@ namespace bb = bin_builder_new;
 
 namespace {
 
-// The payload of a FMT row, as layoutFromFmt() takes it (the 3-byte header is not part of it).
 std::optional<MessageLayout> layoutOf(
     uint8_t type, uint8_t length, const char* name, const char* format, const char* labels) {
   bb::Bytes row;
@@ -212,7 +211,6 @@ void attRow(bb::Bytes& out, uint64_t time_us, int16_t roll) {
   bb::put<int16_t>(out, roll);
 }
 
-/// Records what the walk asks and hands it; takes every message, or only `only`.
 class Recorder : public Collector {
  public:
   explicit Recorder(std::string only = {}, Action after_first = Action::kContinue)

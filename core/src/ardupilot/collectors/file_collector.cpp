@@ -15,9 +15,8 @@ namespace pj_drone::ardupilot {
 
 namespace {
 
-constexpr size_t kMaxEmbeddedFileSize = size_t{256} * 1024 * 1024;  // a file longer than this is not indexed
+constexpr size_t kMaxEmbeddedFileSize = size_t{256} * 1024 * 1024;
 
-// Printable-ASCII form of a name taken from the log (see EmbeddedFile::name). The mapping is injective.
 std::string sanitizeFileName(std::string_view raw) {
   static constexpr char kHex[] = "0123456789ABCDEF";
   std::string out;
@@ -41,10 +40,9 @@ std::vector<FileSegment> layoutEmbeddedFile(EmbeddedFile& file) {
   // Offsets and sizes are 64-bit so offset + length cannot wrap on 32-bit targets.
   struct Run {
     uint64_t end;
-    size_t log_pos;  // log position of the byte at the run's start
+    size_t log_pos;
   };
-  // Disjoint runs keyed by start offset. Chunks are applied in log order, so a later chunk replaces what an
-  // earlier one provided for the same bytes.
+  // Disjoint runs keyed by start; applying chunks in log order lets a later chunk replace earlier bytes.
   std::map<uint64_t, Run> runs;
   file.overlap_bytes = 0;
   file.estimated_size = 0;

@@ -38,11 +38,10 @@ constexpr LeapSecond kLeapSeconds[] = {
     {unixAt(2015, 7, 1), 17}, {unixAt(2017, 1, 1), 18},
 };
 
-// GPS time minus UTC, in whole seconds, at `gps_seconds` (seconds since the GPS epoch).
 int leapSecondsAtGps(int64_t gps_seconds) {
   int result = 0;
   for (const LeapSecond& leap : kLeapSeconds) {
-    // At the start of the day the new offset takes effect, GPS time reads UTC + the new offset.
+    // The table is in UTC but the input is GPS time, so compare against the leap's GPS-time instant.
     if (gps_seconds + kGpsEpochUnixSeconds >= leap.utc_unix + leap.gps_minus_utc) {
       result = leap.gps_minus_utc;
     }
@@ -50,7 +49,6 @@ int leapSecondsAtGps(int64_t gps_seconds) {
   return result;
 }
 
-// The GPS time of `week` / `ms_of_week` as nanoseconds since the Unix epoch (UTC).
 int64_t gpsToUnixNs(uint16_t week, uint32_t ms_of_week) {
   const int64_t gps_seconds = int64_t{week} * kSecondsPerWeek + int64_t{ms_of_week} / 1000;
   const int64_t unix_seconds = kGpsEpochUnixSeconds + gps_seconds - leapSecondsAtGps(gps_seconds);

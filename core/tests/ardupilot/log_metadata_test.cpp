@@ -28,7 +28,6 @@ class TopicRecorder : public TopicSink {
   std::vector<TopicDecl> topics;
 };
 
-/// A log of `build_id` (VER.BU) with one ATT row.
 bb::Bytes attLog(uint8_t build_id) {
   bb::Bytes log;
   bb::fmt(log, kVer, 3 + 8 + 1 + 64, "VER", "QBZ", "TimeUS,BU,FWS");
@@ -43,7 +42,6 @@ bb::Bytes attLog(uint8_t build_id) {
   return log;
 }
 
-/// The ATT topic the decode of `log` declares.
 TopicDecl attTopic(const bb::Bytes& log, const DecodeOptions& options = {}) {
   const ByteSpan span{log.data(), log.size()};
   TopicRecorder sink;

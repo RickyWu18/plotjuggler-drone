@@ -96,7 +96,6 @@ void gps(bb::Bytes& log, uint64_t time_us, uint8_t status, uint32_t ms_of_week, 
   bb::put<uint16_t>(log, week);
 }
 
-/// The GPS offset of a log whose only GPS row is at 1 s of boot.
 std::optional<int64_t> gpsOffsetAt(uint32_t ms_of_week, uint16_t week) {
   bb::Bytes log;
   defineAll(log);
@@ -339,7 +338,6 @@ TEST(Collectors, AFileWithAGapCannotBeStreamed) {
 
 namespace {
 
-/// Collects ATT.Roll (raw) and says what to do after `limit` rows.
 class RollCollector : public Collector {
  public:
   RollCollector(size_t limit, Action after) : limit_(limit), after_(after) {}

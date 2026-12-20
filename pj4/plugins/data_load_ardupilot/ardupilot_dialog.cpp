@@ -354,7 +354,7 @@ std::string ArdupilotDialog::logMetadataText() const {
   if (!log_metadata_error_.empty()) {
     return "Not used (" + log_metadata_error_ + "), built-in descriptions only";
   }
-  // The same choice the import makes (see DecodeOptions::log_metadata), for the log scanned so far.
+  // Must match the choice the import will make.
   const ap::LogMetadata* used = ap::chooseLogMetadata(userLogMetadata(), vehicle_);
   if (used != nullptr && used == userLogMetadata()) {
     return std::to_string(used->messages.size()) + " message(s) loaded" + commit(*used);
@@ -394,7 +394,7 @@ void ArdupilotDialog::scanFile() {
     return;
   }
 
-  // One walk over the log: the parameters, files and messages the tabs show, and the vehicle. No samples are decoded.
+  // A plain walk, not a decode: the tabs need no samples.
   ap::ParameterCollector params;
   ap::FileCollector files;
   ap::MessageCollector messages;

@@ -62,7 +62,6 @@ std::filesystem::path pathFromUtf8(std::string_view s) {
 #endif
 }
 
-// The relative path `name` stands for, or nullopt when any part of it is unsafe.
 std::optional<std::filesystem::path> safeRelativePath(std::string_view name) {
   if (name.empty() || name.size() > kMaxNameLength || name.front() == '/' || name.front() == '\\') {
     return std::nullopt;
@@ -86,7 +85,6 @@ std::optional<std::filesystem::path> safeRelativePath(std::string_view name) {
   return relative;
 }
 
-// Key under which two export targets count as the same file.
 std::string collisionKey(const std::filesystem::path& path) {
   std::string key = path.generic_string();
 #ifdef _WIN32
@@ -102,7 +100,6 @@ bool streamEmbeddedFile(
     const std::function<bool(const uint8_t*, size_t)>& write) {
   EmbeddedFile layout_copy = file;
   for (const FileSegment& seg : layoutEmbeddedFile(layout_copy)) {
-    // A gap is never filled in: the output would contain bytes the log does not have.
     if (seg.is_gap || seg.log_pos > log_length || seg.length > log_length - seg.log_pos ||
         !write(log + seg.log_pos, static_cast<size_t>(seg.length))) {
       return false;
@@ -191,8 +188,7 @@ ExportResult exportEmbeddedFiles(
     result.failed.push_back({file.name, std::move(reason)});
   };
 
-  // Several files resolving to one target would overwrite each other ("a/b" and "a\b" are the same path), so none
-  // of them is written.
+  // "a/b" and "a\b" resolve to the same target; writing neither beats silently keeping one.
   std::map<std::string, size_t> target_uses;
   for (const EmbeddedFile* file : files) {
     if (const auto target = file ? resolveExportPath(dir, file->name) : std::nullopt) {
@@ -200,8 +196,6 @@ ExportResult exportEmbeddedFiles(
     }
   }
 
-  // The log is mapped again here: it may differ from the one that was scanned. It is not parsed again; the chunk
-  // positions recorded at scan time are checked against the digest stored then before any byte is written.
   io::MappedFile log;
   std::string open_error;
   const bool opened = log.open(log_path, &open_error);
@@ -214,8 +208,7 @@ ExportResult exportEmbeddedFiles(
       fail(*requested, "cannot read log: " + open_error);
       continue;
     }
-    // An empty digest means a chunk lies outside the (possibly shorter) log; it must never match, not even an
-    // unset stored digest.
+    // An empty digest (chunk outside a shortened log) must not match an unset stored digest.
     const auto matches_scan = [&] {
       const std::string digest = embeddedFileDigest(*requested, log.data(), log.size());
       return !digest.empty() && digest == requested->sha256;
@@ -257,7 +250,7 @@ ExportResult exportEmbeddedFiles(
       continue;
     }
 
-    // The temporary name must not belong to anything the user already has: pick the first unused ".part" name.
+    // Never clobber an existing user file with the temporary.
     auto part = *path;
     part += ".part";
     for (int n = 1; std::filesystem::exists(std::filesystem::symlink_status(part, ec)) && n < 1000; n++) {
@@ -283,14 +276,13 @@ ExportResult exportEmbeddedFiles(
       fail(*requested, "could not write file");
       continue;
     }
-    // The bytes were read from the mapping while writing; if the log was modified underneath it, its records no
-    // longer match what was scanned.
+    // The log may have been modified under the mapping while we wrote.
     if (!matches_scan()) {
       std::filesystem::remove(part, ec);
       fail(*requested, "log changed while exporting");
       continue;
     }
-    // A file may have appeared since the check above; never replace it when the user chose to skip.
+    // A file may have appeared since the check above.
     if (policy == OverwritePolicy::kSkipExisting &&
         std::filesystem::exists(std::filesystem::symlink_status(*path, ec))) {
       std::filesystem::remove(part, ec);

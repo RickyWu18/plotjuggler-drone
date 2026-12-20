@@ -26,8 +26,7 @@ struct MarkerSeries {
   PJ::sdk::PlotMarkers markers;
 };
 
-/// What the decode's collectors gathered from the MSG, MODE and ARM messages. `log_end_ns` is where open-ended spans
-/// stop.
+// `log_end_ns` closes spans still open at the end of the log.
 struct MarkerSource {
   const std::vector<pj_drone::ardupilot::LogMessage>& messages;
   const std::vector<pj_drone::ardupilot::ModeChange>& modes;

@@ -352,7 +352,6 @@ namespace {
 constexpr uint8_t kVer = 13;
 constexpr uint8_t kMode = 30;
 
-// A log of the given vehicle (VER.BU) with one MODE row.
 bb::Bytes modeLog(uint8_t build_id, uint8_t mode) {
   bb::Bytes log;
   bb::fmt(log, kVer, 3 + 8 + 1 + 64, "VER", "QBZ", "TimeUS,BU,FWS");
@@ -361,7 +360,7 @@ bb::Bytes modeLog(uint8_t build_id, uint8_t mode) {
   bb::put<uint64_t>(log, 1);
   bb::put<uint8_t>(log, mode);
   bb::put<uint8_t>(log, 0);
-  // The vehicle is only named after the MODE row: the name must not depend on the order.
+  // VER after MODE: naming must not depend on row order.
   bb::header(log, kVer);
   bb::put<uint64_t>(log, 2);
   bb::put<uint8_t>(log, build_id);
@@ -369,7 +368,6 @@ bb::Bytes modeLog(uint8_t build_id, uint8_t mode) {
   return log;
 }
 
-// The row of the MODE topic (the other topic of modeLog() is VER).
 const Row& modeRow(const RecordingSink& sink) {
   for (const Row& row : sink.rows) {
     if (sink.topics[row.topic].name == "MODE") {
@@ -531,7 +529,6 @@ void msgRow(bb::Bytes& log, const std::string& text) {
   bb::putStr(log, text, 64);
 }
 
-/// The ModeName column of every MODE row the sink got.
 std::vector<std::string> modeNames(const RecordingSink& sink) {
   std::vector<std::string> names;
   for (const Row& row : sink.rows) {

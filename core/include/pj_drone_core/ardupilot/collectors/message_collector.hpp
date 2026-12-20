@@ -14,20 +14,18 @@
 namespace pj_drone::ardupilot {
 
 struct LogMessage {
-  int64_t timestamp_ns = 0;  // boot clock, plus the offset given to MessageCollector::take()
+  int64_t timestamp_ns = 0;
   std::string message;
-  int severity = -1;  // MAV_SEVERITY (0 emergency .. 7 debug) when the MSG message carries a Severity field, else -1
+  int severity = -1;  // MAV_SEVERITY
 
-  /// Seconds since the clock's zero. The log's clock ticks in microseconds, so this loses nothing.
+  // The log ticks in microseconds, so truncating to them loses nothing.
   double seconds() const {
     return static_cast<double>(timestamp_ns / 1000) * 1e-6;
   }
 
-  /// "%.6f" seconds: the text shown for the time of a log message.
   std::string formatTimestamp() const;
 };
 
-/// MSG: the text messages, in log order. A MSG message without a TimeUS column is not collected.
 class MessageCollector final : public Collector {
  public:
   bool wants(const MessageLayout& layout) override {
@@ -35,8 +33,6 @@ class MessageCollector final : public Collector {
   }
   Action onRow(const RowView& row) override;
 
-  /// The messages, once the walk has ended, with `time_offset_ns` added to their boot-clock time (the log's GPS offset
-  /// for UTC). Empties this collector.
   std::vector<LogMessage> take(int64_t time_offset_ns = 0);
 
  private:

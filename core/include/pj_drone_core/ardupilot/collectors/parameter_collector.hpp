@@ -19,7 +19,7 @@ struct Parameter {
   double value = 0.0;
 };
 
-/// PARM: the last value of every parameter, in the order the log first names them.
+// Keeps the last value of each parameter, in first-seen order.
 class ParameterCollector final : public Collector {
  public:
   bool wants(const MessageLayout& layout) override {
@@ -27,7 +27,6 @@ class ParameterCollector final : public Collector {
   }
   Action onRow(const RowView& row) override;
 
-  /// The parameters, once the walk has ended. Empties this collector.
   std::vector<Parameter> take();
 
  private:

@@ -10,7 +10,7 @@
 
 namespace pj_drone::ardupilot {
 
-/// GPS: the offset from the boot clock to UTC, from the first row with a 3D fix and a GPS time.
+// Uses the first row with a 3D fix: earlier rows may carry a GPS time that is not yet valid.
 class GpsOffsetCollector final : public Collector {
  public:
   bool wants(const MessageLayout& layout) override {

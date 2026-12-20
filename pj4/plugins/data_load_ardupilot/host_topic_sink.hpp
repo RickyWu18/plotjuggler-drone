@@ -12,9 +12,6 @@
 
 namespace ardupilot_detail {
 
-/// Writes the topics of pj_drone::ardupilot::decode() to the host datastore: one topic per declared topic, one
-/// pre-registered field per column, rows appended by handle. The topic's and fields' descriptions and units arrive with
-/// the declaration, so they go to the host as topic and field metadata right there.
 class HostTopicSink : public pj_drone::ardupilot::TopicSink {
  public:
   explicit HostTopicSink(const PJ::sdk::SourceWriteHostView& host) : host_(host) {}
@@ -23,13 +20,11 @@ class HostTopicSink : public pj_drone::ardupilot::TopicSink {
   bool append(
       size_t topic_id, int64_t timestamp_ns, const pj_drone::ardupilot::SampleValue* values, size_t count) override;
 
-  /// Why the host refused data; the import stops on it.
   const std::string& error() const {
     return error_;
   }
 
-  /// Why the host refused a description; empty when it took them all. Descriptions are a convenience on top of imported
-  /// data: a host without metadata support gets none, and after the first refusal no more are sent.
+  // Not fatal: after the first refusal no more descriptions are sent.
   const std::string& describeError() const {
     return describe_error_;
   }
@@ -37,9 +32,9 @@ class HostTopicSink : public pj_drone::ardupilot::TopicSink {
  private:
   struct Topic {
     PJ::sdk::TopicHandle handle{};
-    std::vector<PJ::sdk::FieldHandle> fields;  // only the columns the host accepted
+    std::vector<PJ::sdk::FieldHandle> fields;  // only those the host accepted
     std::vector<size_t> columns;               // fields[i] is fed from values[columns[i]]
-    size_t column_count = 0;                   // columns the decode declared
+    size_t column_count = 0;
   };
 
   void describe(const Topic& topic, const pj_drone::ardupilot::TopicDecl& decl);

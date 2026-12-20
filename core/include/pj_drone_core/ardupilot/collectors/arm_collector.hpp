@@ -11,16 +11,14 @@
 
 namespace pj_drone::ardupilot {
 
-/// One ARM row of the log: the arming state after the change.
 struct ArmChange {
-  int64_t timestamp_ns = 0;  // boot clock, plus the offset given to ArmCollector::take()
-  bool armed = false;        // the log's "ArmState"
-  uint32_t checks = 0;       // "ArmChecks": the arming-check bitmask in force
-  bool forced = false;       // "Forced": armed or disarmed by force, bypassing the checks
-  int method = -1;           // "Method": what triggered the change (AP_Arming::Method); -1 when the log has none
+  int64_t timestamp_ns = 0;
+  bool armed = false;
+  uint32_t checks = 0;
+  bool forced = false;
+  int method = -1;  // AP_Arming::Method
 };
 
-/// ARM: the arming changes, in log order. An ARM message without a TimeUS column is not collected.
 class ArmCollector final : public Collector {
  public:
   bool wants(const MessageLayout& layout) override {
@@ -28,8 +26,6 @@ class ArmCollector final : public Collector {
   }
   Action onRow(const RowView& row) override;
 
-  /// The changes, once the walk has ended, with `time_offset_ns` added to their boot-clock time (the log's GPS offset
-  /// for UTC). Empties this collector.
   std::vector<ArmChange> take(int64_t time_offset_ns = 0);
 
  private:

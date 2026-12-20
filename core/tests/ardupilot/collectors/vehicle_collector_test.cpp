@@ -32,7 +32,6 @@ void msg(bb::Bytes& log, const std::string& text) {
   bb::putStr(log, text, 64);
 }
 
-/// The formats of VER (with and without BU, under ids of their own) and MSG.
 bb::Bytes formats() {
   bb::Bytes log;
   bb::fmt(log, kVer, 3 + 8 + 1 + 64, "VER", "QBZ", "TimeUS,BU,FWS");

@@ -17,7 +17,7 @@ constexpr FirmwarePrefix kFirmwarePrefixes[] = {
     {"ArduSub", VehicleType::kSub},       {"Blimp", VehicleType::kBlimp},     {"ArduRover", VehicleType::kRover},
 };
 
-// VER.BU -> vehicle (AP_Vehicle_Type.h). kUnknown for values that are not in the table.
+// AP_Vehicle_Type.h
 VehicleType vehicleFromBuildId(int build_id) {
   switch (build_id) {
     case 1:
@@ -41,9 +41,7 @@ VehicleType vehicleFromBuildId(int build_id) {
   }
 }
 
-// Vehicle named by a firmware string such as "ArduCopter V4.8.0-dev (abc)". Text inside the last "[...]" replaces the
-// string first (custom firmware writes "custom name [original name]"); `custom` reports whether that happened.
-// kUnknown when the prefix is not a known firmware name.
+// Custom firmware writes "custom name [original name]", so the bracketed text is what identifies the vehicle.
 VehicleType vehicleFromFirmwareString(std::string_view firmware, bool* custom = nullptr) {
   if (custom != nullptr) {
     *custom = false;
@@ -122,7 +120,6 @@ VehicleInfo VehicleCollector::info() const {
     info.from_build_id = vehicleFromBuildId(*build_id_);
   }
 
-  // The firmware-string result: VER.FWS first, the MSG copy only when VER gives nothing usable.
   VehicleSource fw_source = VehicleSource::kNone;
   if (!ver_firmware_.empty()) {
     info.from_firmware = vehicleFromFirmwareString(ver_firmware_, &info.custom);
@@ -138,7 +135,7 @@ VehicleInfo VehicleCollector::info() const {
   const bool have_build = info.from_build_id != VehicleType::kUnknown;
   const bool have_fw = info.from_firmware != VehicleType::kUnknown;
   if (have_build && have_fw && vehicleFamily(info.from_build_id) != vehicleFamily(info.from_firmware)) {
-    info.conflict = true;  // report both, pick neither
+    info.conflict = true;
   } else if (have_build) {
     info.type = info.from_build_id;
     info.source = VehicleSource::kVerBuildId;

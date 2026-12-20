@@ -10,7 +10,7 @@
 
 namespace pj_drone::ardupilot::detail {
 
-/// Reads a little-endian value. The log is little-endian and unaligned; the supported hosts are little-endian too.
+// memcpy because the log is unaligned; no byte swap because every supported host is little-endian like the log.
 template <typename T>
 T readLe(const uint8_t* p) {
   T value;
@@ -18,7 +18,7 @@ T readLe(const uint8_t* p) {
   return value;
 }
 
-/// A zero-padded (not necessarily terminated) text field.
+// Zero-padded, not necessarily terminated.
 inline std::string_view readText(const uint8_t* p, size_t max_len) {
   const char* s = reinterpret_cast<const char*>(p);
   size_t len = 0;

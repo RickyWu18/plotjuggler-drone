@@ -10,9 +10,9 @@ namespace {
 
 constexpr char kNoId = '?';  // FMTU gives no unit / multiplier
 constexpr char kDimensionless = '-';
-constexpr char kInstanceUnitId = '#';  // the FMTU unit ArduPilot gives a message's instance column
+constexpr char kInstanceUnitId = '#';
 
-/// An unsigned one-byte field that FMTU gives the "#" unit, or labelled "I", "Instance" or "Inst".
+// The label fallback covers logs whose FMTU does not mark the instance column.
 bool isInstanceColumn(const FieldLayout& field, char unit_id) {
   const bool by_unit = unit_id == kInstanceUnitId;
   const bool by_label = field.name == "I" || field.name == "Instance" || field.name == "Inst";

@@ -66,9 +66,7 @@ class ArdupilotSource : public PJ::FileSourceBase {
       return PJ::unexpected(std::string("ArduPilot: file is empty: ") + filepath_);
     }
 
-    // Two walks, but only the decode is reported: the prescan reads the log's schemas, instances, GPS time and vehicle
-    // and is quick; the decode then delivers every sample, with the MSG / MODE / ARM rows for the markers collected on
-    // the way, and drives the progress bar.
+    // Only the decode drives the progress bar; the prescan is quick.
     (void)runtimeHost().progressStart("Importing ArduPilot log", file.size(), true);
     const ap::ByteSpan log{file.data(), file.size()};
 
@@ -76,7 +74,7 @@ class ArdupilotSource : public PJ::FileSourceBase {
     scan_options.progress = [this](size_t /*pos*/, size_t /*total*/) { return !runtimeHost().isStopRequested(); };
     const ap::PrescanResult info = ap::prescan(log, scan_options);
     if (info.status == ap::Status::kCancelled) {
-      return PJ::okStatus();  // stopped before any sample was read: nothing to keep
+      return PJ::okStatus();
     }
 
     ap::MessageCollector messages;
@@ -98,7 +96,7 @@ class ArdupilotSource : public PJ::FileSourceBase {
     if (decoded.status == ap::Status::kFailed) {
       return PJ::unexpected(sink.error());
     }
-    // The markers are on the samples' clock and named by the samples' mode table: both as the decode chose them.
+    // Use the decode's offset and mode table so markers line up with the samples.
     const int64_t offset = decoded.time_offset_ns;
     const std::vector<ap::LogMessage> log_messages = messages.take(offset);
     const std::vector<ap::ModeChange> mode_changes = modes.take(offset, decoded.mode_table);
@@ -111,9 +109,7 @@ class ArdupilotSource : public PJ::FileSourceBase {
   }
 
  private:
-  /// The decode has described the topics and fields (see DecodeOptions::log_metadata). Descriptions are a convenience
-  /// on top of data that is already imported, so a refusal by the host is reported as a warning, never an import
-  /// error. The commit they come from goes to the dataset metadata.
+  // Descriptions are a convenience on top of imported data, so a host refusal is only a warning.
   void publishDescriptions(const ap::PrescanResult& info, const ardupilot_detail::HostTopicSink& sink) {
     if (!sink.describeError().empty()) {
       runtimeHost().reportMessage(

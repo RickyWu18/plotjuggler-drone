@@ -81,9 +81,6 @@ class Walker {
     return Status::kOk;
   }
 
-  /// The first FMT row of an id that gives a layout defines it; a later one only counts as a
-  /// conflict when it differs. An FMT row without a layout only counts as an error: its length is
-  /// not trusted, so packets of that id are not framed until a valid FMT row arrives.
   void onFmt(const uint8_t* payload, WalkResult& result) {
     const uint8_t id = payload[0];
     std::optional<MessageLayout> layout = layoutFromFmt(payload);
@@ -97,7 +94,7 @@ class Walker {
       }
       return;
     }
-    packet_length_[id] = payload[1];  // the length of the layout in force
+    packet_length_[id] = payload[1];
     const MessageLayout& stored = layouts_.emplace_back(std::move(*layout));
     current_[id] = &stored;
     for (Collector* collector : collectors_) {
@@ -110,7 +107,7 @@ class Walker {
   Status onPacket(uint8_t id, const uint8_t* payload, size_t payload_len, size_t log_position, WalkResult& result) {
     const MessageLayout* layout = current_[id];
     if (layout == nullptr || layout->payload_size > payload_len) {
-      return Status::kOk;  // no layout, or one whose fields do not fit its own packet
+      return Status::kOk;
     }
     result.rows++;
     std::vector<Collector*>& subs_list = subscribers_[id];
@@ -143,8 +140,8 @@ class Walker {
 
   ByteSpan log_;
   const std::vector<Collector*>& collectors_;
-  uint8_t packet_length_[256] = {};    // 0 = id not defined; a valid packet is at least its 3-byte header
-  std::deque<MessageLayout> layouts_;  // a deque: a layout handed to a collector never moves
+  uint8_t packet_length_[256] = {};
+  std::deque<MessageLayout> layouts_;  // deque so the layouts collectors hold never move
   std::array<const MessageLayout*, 256> current_{};
   std::array<std::vector<Collector*>, 256> subscribers_;
 };

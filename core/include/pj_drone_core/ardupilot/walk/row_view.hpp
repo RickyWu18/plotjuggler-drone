@@ -14,11 +14,8 @@
 
 namespace pj_drone::ardupilot {
 
-/// One row of a message, as a collector sees it. Only valid inside Collector::onRow(): copy what has to be kept.
-///
-/// Values are the log's own: no unit multiplier is applied (the multipliers are only known once the whole log is read,
-/// see PrescanResult). Read a field through a FieldBinding; the index-based readers are for collectors that take every
-/// field of a row.
+// Only valid inside Collector::onRow(). Values are raw: unit multipliers are only known after the whole log is read
+// (see PrescanResult).
 class RowView {
  public:
   RowView(const MessageLayout& layout, const uint8_t* payload, size_t log_position, std::optional<int64_t> time_ns)
@@ -27,11 +24,9 @@ class RowView {
   const MessageLayout& layout() const {
     return *layout_;
   }
-  /// This row's own TimeUS in nanoseconds on the boot clock; nullopt for a message without a TimeUS column.
   std::optional<int64_t> timeNs() const {
     return time_ns_;
   }
-  /// Position of the first payload byte inside the log.
   size_t logPosition() const {
     return log_position_;
   }
@@ -39,17 +34,14 @@ class RowView {
     return {payload_, layout_->payload_size};
   }
 
-  /// A number field as a double; 0 for a string field.
   double number(int field) const {
     const FieldLayout& f = fieldAt(field);
     return readNumber(payload_ + f.offset, *f.format);
   }
-  /// A string field without its zero padding.
   std::string_view text(int field) const {
     const FieldLayout& f = fieldAt(field);
     return detail::readText(payload_ + f.offset, f.size);
   }
-  /// A field in its native type; a string field as text.
   SampleValue value(int field) const {
     const FieldLayout& f = fieldAt(field);
     if (f.format->kind == FieldKind::kString) {

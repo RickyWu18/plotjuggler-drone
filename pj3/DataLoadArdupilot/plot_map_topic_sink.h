@@ -13,9 +13,6 @@
 
 #include "pj_drone_core/ardupilot/topic_sink.hpp"
 
-// Writes the topics of pj_drone::ardupilot::decode() straight into the PlotJuggler 3 data map: one numeric series
-// per numeric field and one string series per string field. The descriptions and units arrive with the declaration of a
-// topic and become curve-list tooltips at once.
 class PlotMapTopicSink : public pj_drone::ardupilot::TopicSink {
  public:
   PlotMapTopicSink(PJ::PlotDataMapRef& dest, bool official_compat) : _dest(dest), _official_compat(official_compat) {}
@@ -24,8 +21,7 @@ class PlotMapTopicSink : public pj_drone::ardupilot::TopicSink {
     namespace ap = pj_drone::ardupilot;
     Topic out;
     out.series.reserve(topic.fields.size());
-    // The curve list looks a tooltip up by the group of a series, and shows it on the last node of the group path: the
-    // series of every instance of a message share the group named after the message ("GPS" for "GPS/0").
+    // Instances share one group ("GPS" for "GPS/0") because the curve list shows a group's tooltip on its last node.
     out.plot_group = _dest.getOrCreateGroup(topic.name.substr(0, topic.name.find('/')));
     if (!topic.description.empty()) {
       out.plot_group->setAttribute(PJ::TOOL_TIP, QString::fromStdString(topic.description));
@@ -46,15 +42,14 @@ class PlotMapTopicSink : public pj_drone::ardupilot::TopicSink {
 
   bool append(
       size_t topic, int64_t timestamp_ns, const pj_drone::ardupilot::SampleValue* values, size_t count) override {
-    // The log stores microseconds; converting back keeps the exact value the log holds.
+    // Back to whole microseconds first so the value matches the log exactly.
     const double t = static_cast<double>(timestamp_ns / 1000) * 1e-6;
     const auto& series = _topics[topic].series;
     for (size_t i = 0; i < count; i++) {
-      // The column alternative always matches the value alternative: both derive from TopicField::type.
+      // std::get cannot throw: column and value types both derive from TopicField::type.
       std::visit(
           [&](auto x) {
             if constexpr (std::is_same_v<decltype(x), std::string_view>) {
-              // Empty strings are dropped by StringSeries::pushBack.
               std::get<PJ::StringSeries*>(series[i])->pushBack(std::make_pair(t, PJ::StringRef(x)));
             } else {
               std::get<PJ::PlotData*>(series[i])->pushBack({t, static_cast<double>(x)});
@@ -62,18 +57,17 @@ class PlotMapTopicSink : public pj_drone::ardupilot::TopicSink {
           },
           values[i]);
     }
-    return true;  // cancelling goes through the decode's progress callback
+    return true;
   }
 
  private:
   using Column = std::variant<PJ::PlotData*, PJ::StringSeries*>;
 
   struct Topic {
-    std::vector<Column> series;     // one column per delivered field: a numeric or a string series
-    PJ::PlotGroup::Ptr plot_group;  // the curve-list node of the message, shared by its instances
+    std::vector<Column> series;
+    PJ::PlotGroup::Ptr plot_group;
   };
 
-  // Each series gets its field's description and unit as its tooltip.
   static void describe(const Column& column, const pj_drone::ardupilot::TopicField& field) {
     std::string tip = field.description;
     if (!field.unit.empty()) {

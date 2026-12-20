@@ -97,9 +97,7 @@ bool DataLoadArdupilot::readDataFromFile(PJ::FileLoadInfo* info, PJ::PlotDataMap
   parse_timer.start();
   load_timer.start();
 
-  // Two walks share the progress bar: the prescan reads the log's schemas, instances, GPS time and vehicle (the first
-  // half); the decode then writes every sample into the data map, gathering the parameters, messages and, when asked,
-  // the embedded files on the way (the second half).
+  // The prescan and the decode each fill half of the progress bar.
   const auto report = [&](size_t done, size_t of) -> bool {
     if (parse_timer.elapsed() < 50) {
       return true;
@@ -115,7 +113,7 @@ bool DataLoadArdupilot::readDataFromFile(PJ::FileLoadInfo* info, PJ::PlotDataMap
   scan_options.progress = [&](size_t pos, size_t total) { return report(pos, total * 2); };
   const ap::PrescanResult log_info = ap::prescan(log, scan_options);
   if (log_info.status != ap::Status::kOk) {
-    return false;  // cancelled: nothing was written yet
+    return false;
   }
 
   ap::ParameterCollector parameters;
@@ -139,7 +137,6 @@ bool DataLoadArdupilot::readDataFromFile(PJ::FileLoadInfo* info, PJ::PlotDataMap
   }
   const std::vector<ap::Parameter> log_parameters = parameters.take();
   const std::vector<ap::EmbeddedFile> log_files = files.take();
-  // On the clock the samples are on, as the decode chose it.
   const std::vector<ap::LogMessage> log_messages = messages.take(decoded.time_offset_ns);
 
   ApLoadStats stats;

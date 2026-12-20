@@ -13,26 +13,21 @@
 
 namespace pj_drone::ardupilot {
 
-/// "%.8g" — the text shown for, and exported with, a parameter value.
 std::string formatParamValue(double value);
 
-/// Case-insensitive parameter-name filter. The text is a regular expression (searched, not anchored); when it is
-/// not a valid expression it falls back to a case-insensitive substring match. Empty text matches everything.
+// Users type partial regexes while filtering, so an invalid one falls back to a substring match instead of failing.
 class ParamFilter {
  public:
   explicit ParamFilter(std::string text);
   bool matches(std::string_view name) const;
 
  private:
-  std::optional<std::regex> regex_;  // empty when the text is not a valid expression
-  std::string lower_text_;           // substring fallback; empty text matches everything
+  std::optional<std::regex> regex_;
+  std::string lower_text_;
 };
 
-/// The parameters whose name matches the filter `text` (see ParamFilter), ordered by name (ascending).
 std::vector<Parameter> filterParameters(const std::vector<Parameter>& params, std::string_view text);
 
-/// Writes one "name,value\n" line per parameter (in the given order) to `path`, replacing the file.
-/// False when the file cannot be written.
 bool writeParamFile(const std::filesystem::path& path, const std::vector<Parameter>& params);
 
 }  // namespace pj_drone::ardupilot
