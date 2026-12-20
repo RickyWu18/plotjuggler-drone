@@ -3,9 +3,6 @@
 #include "pj_drone_core/ardupilot/log_metadata.hpp"
 
 #include <cstddef>
-#include <utility>
-
-#include "pj_drone_core/ardupilot/deferred_descriptions.hpp"
 
 namespace pj_drone::ardupilot {
 
@@ -77,32 +74,6 @@ const LogMetadata* builtinLogMetadata(VehicleType vehicle) {
 
 const LogMetadata* chooseLogMetadata(const LogMetadata* user, VehicleType vehicle) {
   return user != nullptr ? user : builtinLogMetadata(vehicle);
-}
-
-void DeferredDescriptions::add(size_t group, std::string message, std::vector<FieldSpec> fields) {
-  groups_.push_back({group, std::move(message), std::move(fields)});
-}
-
-void DeferredDescriptions::flush(SampleSink& sink, const LogMetadata& metadata) {
-  GroupDescription description;
-  for (const Group& group : groups_) {
-    const auto message = metadata.messages.find(group.message);
-    if (message == metadata.messages.end()) {
-      continue;
-    }
-    description.description = message->second.description;
-    description.fields.clear();
-    for (const FieldSpec& spec : group.fields) {
-      const auto known = message->second.fields.find(spec.name);
-      FieldMetadata field = known == message->second.fields.end() ? FieldMetadata{} : known->second;
-      if (!spec.unit.empty()) {
-        field.unit = spec.unit;
-      }
-      description.fields.push_back(std::move(field));
-    }
-    sink.describeGroup(group.group, description);
-  }
-  groups_.clear();
 }
 
 }  // namespace pj_drone::ardupilot

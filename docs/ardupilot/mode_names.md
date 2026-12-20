@@ -12,7 +12,7 @@ A log is named by **one mode enum, taken as a whole**: either an entry of the us
 
 ## When the names are decided
 
-`MODE` rows are held back while the log is read and written when the whole log has been read (also when the import is stopped, so what was read stays). The vehicle and the matching entry are therefore decided once, from all of `VER` and `MSG`, and every `MODE` row of a log is named by the same rules even when `MODE` comes before `VER`. When a log holds more than one `VER`, the first one decides.
+The import reads the log twice. The first pass (the prescan) finds the vehicle from all of `VER` and `MSG`; the matching entry is then decided once, before the second pass delivers any row, so every `MODE` row of a log is named by the same rules even when `MODE` comes before `VER`. When a log holds more than one `VER`, the first one decides.
 
 ## File format
 
@@ -22,7 +22,7 @@ The file is either the JSON format below or a MAVLink `ardupilotmega.xml`; the f
 
 Choose any version of the dialect file (for example the one in `c_library_v2/message_definitions/`, or a newer one) and no rebuild is needed. The `COPTER_MODE`, `PLANE_MODE`, `ROVER_MODE`, `SUB_MODE` and `TRACKER_MODE` enums are read; each becomes one entry that applies to logs of that vehicle (Heli uses `COPTER_MODE`). The name of a mode is the entry's `<description>`, else its enum name without the prefix, the same rule as the built-in tables.
 
-Reading XML needs pugixml. PJ4 builds have it; a build without it (the PJ3 plugins) has the built-in tables and the JSON format, and a chosen XML file is rejected with "this build cannot read MAVLink XML". The run-time reader (`core/src/ardupilot/mode_xml.cpp`) and the build-time generator apply the same naming rule; `core/tests/mode_xml_test.cpp` checks that they agree on the dialect file in `3rdparty`.
+Reading XML needs pugixml and reading JSON needs nlohmann_json. PJ4 builds have both; a build without one still has the built-in tables, and a file in that format is rejected with "this build cannot read MAVLink XML" or "this build cannot read a JSON mode file". The run-time reader (`parseModeFile` in `core/src/ardupilot/tools/mode_tools.cpp`) and the build-time generator apply the same naming rule; `core/tests/ardupilot/tools/mode_tools_test.cpp` checks that they agree on the dialect file in `3rdparty`.
 
 An enum the file lacks is skipped, and that vehicle keeps the built-in names. A file with none of the five enums, a duplicate value or a value outside 0-255 is rejected as a whole. The built-in tables are used when the file is rejected. Unlike a JSON entry, an XML entry does not look at the firmware string; the vehicle decides.
 

@@ -9,11 +9,11 @@
 #include <vector>
 
 #include "log_metadata.hpp"
-#include "pj_drone_core/ardupilot_new/collectors/message_collector.hpp"
-#include "pj_drone_core/ardupilot_new/collectors/mode_collector.hpp"
-#include "pj_drone_core/ardupilot_new/collectors/parameter_collector.hpp"
-#include "pj_drone_core/ardupilot_new/collectors/vehicle_collector.hpp"
-#include "pj_drone_core/ardupilot_new/tools/embedded_file_tools.hpp"
+#include "pj_drone_core/ardupilot/collectors/message_collector.hpp"
+#include "pj_drone_core/ardupilot/collectors/mode_collector.hpp"
+#include "pj_drone_core/ardupilot/collectors/parameter_collector.hpp"
+#include "pj_drone_core/ardupilot/collectors/vehicle_collector.hpp"
+#include "pj_drone_core/ardupilot/tools/embedded_file_tools.hpp"
 
 namespace ardupilot_detail {
 
@@ -25,13 +25,13 @@ class ArdupilotDialog : public PJ::DialogPluginTyped {
 
   /// The user's mode-name entries (empty when no file is chosen or it could not be read), looked at before the
   /// built-in tables.
-  const pj_drone::ardupilot_new::ModeOverrides& modeOverrides() const {
+  const pj_drone::ardupilot::ModeOverrides& modeOverrides() const {
     return mode_overrides_;
   }
 
   /// The user's log-message descriptions; null when no file is chosen or it could not be read, in which case the
   /// built-in descriptions of the log's vehicle are used.
-  const pj_drone::ardupilot_new::LogMetadata* userLogMetadata() const {
+  const pj_drone::ardupilot::LogMetadata* userLogMetadata() const {
     return log_metadata_ ? &*log_metadata_ : nullptr;
   }
 
@@ -55,7 +55,7 @@ class ArdupilotDialog : public PJ::DialogPluginTyped {
   bool onClicked(std::string_view name) override;
 
  private:
-  void runPendingExport(pj_drone::ardupilot_new::OverwritePolicy policy);
+  void runPendingExport(pj_drone::ardupilot::OverwritePolicy policy);
   void clearPendingExport();
   void scanFile();
   void refilterParameters();
@@ -70,19 +70,19 @@ class ArdupilotDialog : public PJ::DialogPluginTyped {
 
   std::string mode_config_path_;
   std::string mode_config_error_;  // why mode_config_path_ was not used; empty when it was
-  pj_drone::ardupilot_new::ModeOverrides mode_overrides_;
+  pj_drone::ardupilot::ModeOverrides mode_overrides_;
 
   std::string log_metadata_path_;
   std::string log_metadata_error_;  // why log_metadata_path_ was not used; empty when it was
-  std::optional<pj_drone::ardupilot_new::LogMetadata> log_metadata_;  // set only when log_metadata_path_ loaded
-  pj_drone::ardupilot_new::VehicleType vehicle_ = pj_drone::ardupilot_new::VehicleType::kUnknown;  // of the scanned log
+  std::optional<pj_drone::ardupilot::LogMetadata> log_metadata_;  // set only when log_metadata_path_ loaded
+  pj_drone::ardupilot::VehicleType vehicle_ = pj_drone::ardupilot::VehicleType::kUnknown;  // of the scanned log
 
-  std::vector<pj_drone::ardupilot_new::Parameter> params_;
-  std::vector<pj_drone::ardupilot_new::EmbeddedFile> files_;
-  std::vector<pj_drone::ardupilot_new::LogMessage> messages_;
+  std::vector<pj_drone::ardupilot::Parameter> params_;
+  std::vector<pj_drone::ardupilot::EmbeddedFile> files_;
+  std::vector<pj_drone::ardupilot::LogMessage> messages_;
 
   std::string filter_text_;
-  std::vector<pj_drone::ardupilot_new::Parameter> visible_params_;  // filtered + sorted by name
+  std::vector<pj_drone::ardupilot::Parameter> visible_params_;  // filtered + sorted by name
   std::vector<std::string> selected_files_;
 
   // An export waiting for the user to decide what to do about files that already exist in the target folder.

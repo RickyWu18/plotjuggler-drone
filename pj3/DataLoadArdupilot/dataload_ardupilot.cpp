@@ -17,16 +17,16 @@
 #include <vector>
 
 #include "ardupilot_info_dialog.h"
-#include "pj_drone_core/ardupilot_new/collectors/file_collector.hpp"
-#include "pj_drone_core/ardupilot_new/collectors/message_collector.hpp"
-#include "pj_drone_core/ardupilot_new/collectors/parameter_collector.hpp"
-#include "pj_drone_core/ardupilot_new/decode.hpp"
-#include "pj_drone_core/ardupilot_new/prescan.hpp"
+#include "pj_drone_core/ardupilot/collectors/file_collector.hpp"
+#include "pj_drone_core/ardupilot/collectors/message_collector.hpp"
+#include "pj_drone_core/ardupilot/collectors/parameter_collector.hpp"
+#include "pj_drone_core/ardupilot/decode.hpp"
+#include "pj_drone_core/ardupilot/prescan.hpp"
 #include "pj_drone_core/io/mapped_file.hpp"
 #include "plot_map_topic_sink.h"
 #include "qt_path.h"
 
-namespace ap = pj_drone::ardupilot_new;
+namespace ap = pj_drone::ardupilot;
 
 const std::vector<const char*>& DataLoadArdupilot::compatibleFileExtensions() const {
   static std::vector<const char*> exts = {"BIN"};

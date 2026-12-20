@@ -5,7 +5,7 @@
 #include <map>
 #include <string>
 
-#include "pj_drone_core/ardupilot/vehicle.hpp"
+#include "pj_drone_core/ardupilot/collectors/vehicle_collector.hpp"
 
 namespace pj_drone::ardupilot {
 

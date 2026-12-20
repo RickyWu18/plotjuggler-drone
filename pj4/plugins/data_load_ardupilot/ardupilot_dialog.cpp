@@ -11,15 +11,15 @@
 #include "ardupilot_info_ui.hpp"   // generated
 #include "ardupilot_manifest.hpp"  // generated
 #include "mode_overrides.hpp"
-#include "pj_drone_core/ardupilot_new/collectors/file_collector.hpp"
-#include "pj_drone_core/ardupilot_new/collectors/vehicle_collector.hpp"
-#include "pj_drone_core/ardupilot_new/tools/parameter_tools.hpp"
-#include "pj_drone_core/ardupilot_new/walk/walk.hpp"
+#include "pj_drone_core/ardupilot/collectors/file_collector.hpp"
+#include "pj_drone_core/ardupilot/collectors/vehicle_collector.hpp"
+#include "pj_drone_core/ardupilot/tools/parameter_tools.hpp"
+#include "pj_drone_core/ardupilot/walk/walk.hpp"
 #include "pj_drone_core/io/mapped_file.hpp"
 
 namespace ardupilot_detail {
 
-namespace ap = pj_drone::ardupilot_new;
+namespace ap = pj_drone::ardupilot;
 
 namespace {
 

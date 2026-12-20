@@ -6,7 +6,7 @@
 
 namespace {
 
-namespace ap = pj_drone::ardupilot_new;
+namespace ap = pj_drone::ardupilot;
 using ardupilot_detail::buildMarkerSeries;
 using ardupilot_detail::MarkerSeries;
 using ardupilot_detail::MarkerSource;

@@ -6,7 +6,7 @@
 
 namespace {
 
-namespace ap = pj_drone::ardupilot_new;
+namespace ap = pj_drone::ardupilot;
 using ardupilot_detail::parseLogMetadata;
 
 constexpr const char* kJson = R"({

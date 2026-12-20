@@ -11,17 +11,17 @@
 #include <variant>
 #include <vector>
 
-#include "pj_drone_core/ardupilot_new/topic_sink.hpp"
+#include "pj_drone_core/ardupilot/topic_sink.hpp"
 
-// Writes the topics of pj_drone::ardupilot_new::decode() straight into the PlotJuggler 3 data map: one numeric series
+// Writes the topics of pj_drone::ardupilot::decode() straight into the PlotJuggler 3 data map: one numeric series
 // per numeric field and one string series per string field. The descriptions and units arrive with the declaration of a
 // topic and become curve-list tooltips at once.
-class PlotMapTopicSink : public pj_drone::ardupilot_new::TopicSink {
+class PlotMapTopicSink : public pj_drone::ardupilot::TopicSink {
  public:
   PlotMapTopicSink(PJ::PlotDataMapRef& dest, bool official_compat) : _dest(dest), _official_compat(official_compat) {}
 
-  size_t declareTopic(const pj_drone::ardupilot_new::TopicDecl& topic) override {
-    namespace ap = pj_drone::ardupilot_new;
+  size_t declareTopic(const pj_drone::ardupilot::TopicDecl& topic) override {
+    namespace ap = pj_drone::ardupilot;
     Topic out;
     out.series.reserve(topic.fields.size());
     // The curve list looks a tooltip up by the group of a series, and shows it on the last node of the group path: the
@@ -45,7 +45,7 @@ class PlotMapTopicSink : public pj_drone::ardupilot_new::TopicSink {
   }
 
   bool append(
-      size_t topic, int64_t timestamp_ns, const pj_drone::ardupilot_new::SampleValue* values, size_t count) override {
+      size_t topic, int64_t timestamp_ns, const pj_drone::ardupilot::SampleValue* values, size_t count) override {
     // The log stores microseconds; converting back keeps the exact value the log holds.
     const double t = static_cast<double>(timestamp_ns / 1000) * 1e-6;
     const auto& series = _topics[topic].series;
@@ -74,7 +74,7 @@ class PlotMapTopicSink : public pj_drone::ardupilot_new::TopicSink {
   };
 
   // Each series gets its field's description and unit as its tooltip.
-  static void describe(const Column& column, const pj_drone::ardupilot_new::TopicField& field) {
+  static void describe(const Column& column, const pj_drone::ardupilot::TopicField& field) {
     std::string tip = field.description;
     if (!field.unit.empty()) {
       tip += (tip.empty() ? "Unit: " : "\nUnit: ") + field.unit;
@@ -86,7 +86,7 @@ class PlotMapTopicSink : public pj_drone::ardupilot_new::TopicSink {
     std::visit([&](auto* s) { s->setAttribute(PJ::TOOL_TIP, text); }, column);
   }
 
-  std::string displayName(const std::string& topic, const pj_drone::ardupilot_new::TopicField& field) const {
+  std::string displayName(const std::string& topic, const pj_drone::ardupilot::TopicField& field) const {
     std::string key = topic + "/" + field.name;
     if (_official_compat) {
       key.insert(key.begin(), '/');

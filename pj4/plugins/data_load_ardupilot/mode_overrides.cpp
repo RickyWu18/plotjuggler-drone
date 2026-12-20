@@ -7,7 +7,7 @@
 
 namespace ardupilot_detail {
 
-namespace ap = pj_drone::ardupilot_new;
+namespace ap = pj_drone::ardupilot;
 
 ap::ModeOverridesResult loadModeOverrides(const std::filesystem::path& path) {
   const auto fail = [](const char* why) {

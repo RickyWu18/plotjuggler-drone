@@ -12,7 +12,7 @@ namespace ardupilot_detail {
 
 namespace {
 
-namespace ap = pj_drone::ardupilot_new;
+namespace ap = pj_drone::ardupilot;
 using PJ::sdk::MarkerKind;
 using PJ::sdk::MarkerSeverity;
 using PJ::sdk::PlotMarker;
@@ -49,7 +49,7 @@ PlotMarker makeRegion(
   return marker;
 }
 
-/// Adds `key = value` to the marker's metadata, unless the log had no such field (the parser reports that as < 0).
+/// Adds `key = value` to the marker's metadata, unless the log had no such field (the collectors report that as < 0).
 void addIfPresent(PlotMarker& marker, const char* key, int value) {
   if (value >= 0) {
     marker.metadata.push_back({key, std::to_string(value)});

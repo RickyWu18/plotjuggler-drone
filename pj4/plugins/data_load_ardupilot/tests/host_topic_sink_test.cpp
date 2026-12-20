@@ -10,12 +10,12 @@
 #include <map>
 #include <nlohmann/json.hpp>
 
-#include "pj_drone_core/ardupilot_new/decode.hpp"
-#include "pj_drone_core/ardupilot_new/prescan.hpp"
+#include "pj_drone_core/ardupilot/decode.hpp"
+#include "pj_drone_core/ardupilot/prescan.hpp"
 
 namespace {
 
-namespace ap = pj_drone::ardupilot_new;
+namespace ap = pj_drone::ardupilot;
 using ardupilot_detail::HostTopicSink;
 
 /// One value the sink appended: a number or a string.

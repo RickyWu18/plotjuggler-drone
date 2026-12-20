@@ -8,9 +8,9 @@
 #include <string_view>
 #include <vector>
 
-#include "pj_drone_core/ardupilot_new/collectors/arm_collector.hpp"
-#include "pj_drone_core/ardupilot_new/collectors/message_collector.hpp"
-#include "pj_drone_core/ardupilot_new/collectors/mode_collector.hpp"
+#include "pj_drone_core/ardupilot/collectors/arm_collector.hpp"
+#include "pj_drone_core/ardupilot/collectors/message_collector.hpp"
+#include "pj_drone_core/ardupilot/collectors/mode_collector.hpp"
 
 namespace ardupilot_detail {
 
@@ -26,11 +26,12 @@ struct MarkerSeries {
   PJ::sdk::PlotMarkers markers;
 };
 
-/// What the parser collected from the MSG, MODE and ARM messages. `log_end_ns` is where open-ended spans stop.
+/// What the decode's collectors gathered from the MSG, MODE and ARM messages. `log_end_ns` is where open-ended spans
+/// stop.
 struct MarkerSource {
-  const std::vector<pj_drone::ardupilot_new::LogMessage>& messages;
-  const std::vector<pj_drone::ardupilot_new::ModeChange>& modes;
-  const std::vector<pj_drone::ardupilot_new::ArmChange>& arming;
+  const std::vector<pj_drone::ardupilot::LogMessage>& messages;
+  const std::vector<pj_drone::ardupilot::ModeChange>& modes;
+  const std::vector<pj_drone::ardupilot::ArmChange>& arming;
   int64_t log_end_ns = 0;
 };
 

@@ -8,20 +8,20 @@
 #include <string>
 #include <vector>
 
-#include "pj_drone_core/ardupilot_new/topic_sink.hpp"
+#include "pj_drone_core/ardupilot/topic_sink.hpp"
 
 namespace ardupilot_detail {
 
-/// Writes the topics of pj_drone::ardupilot_new::decode() to the host datastore: one topic per declared topic, one
+/// Writes the topics of pj_drone::ardupilot::decode() to the host datastore: one topic per declared topic, one
 /// pre-registered field per column, rows appended by handle. The topic's and fields' descriptions and units arrive with
 /// the declaration, so they go to the host as topic and field metadata right there.
-class HostTopicSink : public pj_drone::ardupilot_new::TopicSink {
+class HostTopicSink : public pj_drone::ardupilot::TopicSink {
  public:
   explicit HostTopicSink(const PJ::sdk::SourceWriteHostView& host) : host_(host) {}
 
-  size_t declareTopic(const pj_drone::ardupilot_new::TopicDecl& topic) override;
+  size_t declareTopic(const pj_drone::ardupilot::TopicDecl& topic) override;
   bool append(
-      size_t topic_id, int64_t timestamp_ns, const pj_drone::ardupilot_new::SampleValue* values, size_t count) override;
+      size_t topic_id, int64_t timestamp_ns, const pj_drone::ardupilot::SampleValue* values, size_t count) override;
 
   /// Why the host refused data; the import stops on it.
   const std::string& error() const {
@@ -42,7 +42,7 @@ class HostTopicSink : public pj_drone::ardupilot_new::TopicSink {
     size_t column_count = 0;                   // columns the decode declared
   };
 
-  void describe(const Topic& topic, const pj_drone::ardupilot_new::TopicDecl& decl);
+  void describe(const Topic& topic, const pj_drone::ardupilot::TopicDecl& decl);
   void fail(std::string message);
 
   const PJ::sdk::SourceWriteHostView& host_;

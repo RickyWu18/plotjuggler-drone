@@ -16,11 +16,11 @@
 #include <QVector>
 #include <algorithm>
 
-#include "pj_drone_core/ardupilot_new/tools/parameter_tools.hpp"
+#include "pj_drone_core/ardupilot/tools/parameter_tools.hpp"
 #include "qt_path.h"
 #include "ui_ardupilot_info_dialog.h"
 
-namespace ap = pj_drone::ardupilot_new;
+namespace ap = pj_drone::ardupilot;
 
 namespace {
 

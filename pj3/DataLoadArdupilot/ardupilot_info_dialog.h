@@ -8,9 +8,9 @@
 #include <QString>
 #include <vector>
 
-#include "pj_drone_core/ardupilot_new/collectors/message_collector.hpp"
-#include "pj_drone_core/ardupilot_new/collectors/parameter_collector.hpp"
-#include "pj_drone_core/ardupilot_new/tools/embedded_file_tools.hpp"
+#include "pj_drone_core/ardupilot/collectors/message_collector.hpp"
+#include "pj_drone_core/ardupilot/collectors/parameter_collector.hpp"
+#include "pj_drone_core/ardupilot/tools/embedded_file_tools.hpp"
 
 namespace Ui {
 class ArdupilotInfoDialog;
@@ -30,10 +30,10 @@ class ArdupilotInfoDialog : public QDialog {
  public:
   // `log_path` is the log the embedded files were indexed from: exporting reads their content from it again.
   explicit ArdupilotInfoDialog(
-      const std::vector<pj_drone::ardupilot_new::Parameter>& params,
-      const std::vector<pj_drone::ardupilot_new::EmbeddedFile>& files,
-      const std::vector<pj_drone::ardupilot_new::LogMessage>& msgs, const QString& log_path,
-      const ApLoadStats& stats = {}, QWidget* parent = nullptr);
+      const std::vector<pj_drone::ardupilot::Parameter>& params,
+      const std::vector<pj_drone::ardupilot::EmbeddedFile>& files,
+      const std::vector<pj_drone::ardupilot::LogMessage>& msgs, const QString& log_path, const ApLoadStats& stats = {},
+      QWidget* parent = nullptr);
   ~ArdupilotInfoDialog() override;
 
   void saveSettings();
@@ -52,8 +52,8 @@ class ArdupilotInfoDialog : public QDialog {
 #endif
 
   Ui::ArdupilotInfoDialog* ui;
-  std::vector<pj_drone::ardupilot_new::Parameter> _params;
-  std::vector<pj_drone::ardupilot_new::EmbeddedFile> _embeddedFiles;
-  std::vector<pj_drone::ardupilot_new::FileCheck> _fileChecks;  // parallel to _embeddedFiles
+  std::vector<pj_drone::ardupilot::Parameter> _params;
+  std::vector<pj_drone::ardupilot::EmbeddedFile> _embeddedFiles;
+  std::vector<pj_drone::ardupilot::FileCheck> _fileChecks;  // parallel to _embeddedFiles
   QString _logPath;
 };
