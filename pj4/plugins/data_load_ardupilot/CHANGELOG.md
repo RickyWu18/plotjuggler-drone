@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+- The BIN reader in the shared core was rewritten: a quick first pass finds units, instances, the GPS time and the
+  vehicle, then a single pass imports the samples and gathers the markers.
+
 ## [1.3.1] - 2026-12-15
 
 ### Fixed

@@ -20,8 +20,8 @@ copy of the vehicle. They are never mixed.
    [log_vehicle_type.md](../../../../docs/ardupilot/log_vehicle_type.md)): Copter, Plane, Rover or Sub; Heli uses
    Copter's. Tracker, Blimp, AP_Periph and an unknown vehicle have none, so the log gets no descriptions.
 
-A message or field that the chosen source does not know has no description. The descriptions are attached after the
-whole log has been read (also when the import is stopped), because the vehicle is only known then.
+A message or field that the chosen source does not know has no description. The vehicle is found by a quick first pass
+over the log, so each topic gets its descriptions as soon as it is created, also when the import is stopped.
 
 ## The built-in copies
 
