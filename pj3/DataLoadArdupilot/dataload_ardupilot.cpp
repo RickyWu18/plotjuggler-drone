@@ -14,10 +14,13 @@
 #include <QVBoxLayout>
 #include <filesystem>
 #include <stdexcept>
+#include <vector>
 
 #include "ardupilot_info_dialog.h"
+#include "pj_drone_core/ardupilot_new/collectors/file_collector.hpp"
+#include "pj_drone_core/ardupilot_new/collectors/message_collector.hpp"
+#include "pj_drone_core/ardupilot_new/collectors/parameter_collector.hpp"
 #include "pj_drone_core/ardupilot_new/decode.hpp"
-#include "pj_drone_core/ardupilot_new/extract.hpp"
 #include "pj_drone_core/ardupilot_new/prescan.hpp"
 #include "pj_drone_core/io/mapped_file.hpp"
 #include "plot_map_topic_sink.h"
@@ -110,15 +113,18 @@ bool DataLoadArdupilot::readDataFromFile(PJ::FileLoadInfo* info, PJ::PlotDataMap
 
   ap::ScanOptions scan_options;
   scan_options.progress = [&](size_t pos, size_t total) { return report(pos, total * 2); };
-  const ap::LogInfo log_info = ap::prescan(log, scan_options);
+  const ap::PrescanResult log_info = ap::prescan(log, scan_options);
   if (log_info.status != ap::Status::kOk) {
     return false;  // cancelled: nothing was written yet
   }
 
-  ap::CollectOptions collect;
-  collect.want = ap::Want::kParameters | ap::Want::kMessages | (load_files ? ap::Want::kFiles : ap::Want::kNone);
-  collect.use_gps_time = true;
-  ap::BuiltinCollectors collectors(collect);
+  ap::ParameterCollector parameters;
+  ap::MessageCollector messages;
+  ap::FileCollector files;
+  std::vector<ap::Collector*> collectors{&parameters, &messages};
+  if (load_files) {
+    collectors.push_back(&files);
+  }
 
   PlotMapTopicSink sink(dest, official_compat);
   ap::DecodeOptions options;
@@ -126,12 +132,15 @@ bool DataLoadArdupilot::readDataFromFile(PJ::FileLoadInfo* info, PJ::PlotDataMap
   options.use_gps_time = true;
   options.progress = [&](size_t pos, size_t total) { return report(total + pos, total * 2); };
 
-  const ap::DecodeResult decoded = ap::decode(log, log_info, options, sink, collectors.collectors());
+  const ap::DecodeResult decoded = ap::decode(log, log_info, options, sink, collectors);
   if (decoded.status != ap::Status::kOk) {
     dest.clear();  // the sink writes through: partial data may already be in dest
     return false;
   }
-  const ap::Extracted extracted = collectors.take();
+  const std::vector<ap::Parameter> log_parameters = parameters.take();
+  const std::vector<ap::EmbeddedFile> log_files = files.take();
+  // On the clock the samples are on, as the decode chose it.
+  const std::vector<ap::LogMessage> log_messages = messages.take(decoded.time_offset_ns);
 
   ApLoadStats stats;
   stats.load_ms = load_timer.elapsed();
@@ -139,8 +148,7 @@ bool DataLoadArdupilot::readDataFromFile(PJ::FileLoadInfo* info, PJ::PlotDataMap
   stats.total_samples = decoded.samples;
   stats.series_count = decoded.series;
 
-  auto* dlg = new ArdupilotInfoDialog(
-      extracted.parameters, extracted.files, extracted.messages, info->filename, stats, main_window);
+  auto* dlg = new ArdupilotInfoDialog(log_parameters, log_files, log_messages, info->filename, stats, main_window);
   dlg->setWindowTitle(QString("ArduPilot log: %1").arg(QFileInfo(info->filename).fileName()));
   dlg->setAttribute(Qt::WA_DeleteOnClose);
   dlg->restoreSettings();

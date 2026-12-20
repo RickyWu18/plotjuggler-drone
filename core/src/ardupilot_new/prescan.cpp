@@ -2,16 +2,30 @@
 
 #include "pj_drone_core/ardupilot_new/prescan.hpp"
 
-#include "common/prescanner.hpp"
-#include "common/walker.hpp"
+#include "pj_drone_core/ardupilot_new/collectors/gps_offset_collector.hpp"
+#include "pj_drone_core/ardupilot_new/collectors/vehicle_collector.hpp"
+#include "pj_drone_core/ardupilot_new/walk/walk.hpp"
 
 namespace pj_drone::ardupilot_new {
 
-LogInfo prescan(ByteSpan log, const ScanOptions& options) {
-  detail::Prescanner scanner;
-  uint64_t skipped_bytes = 0;
-  const Status status = detail::walk(log, scanner, options.progress, skipped_bytes);
-  return scanner.finish(status, skipped_bytes);
+PrescanResult prescan(ByteSpan log, const ScanOptions& options) {
+  MessageInfoCollector messages;
+  VehicleCollector vehicle;
+  GpsOffsetCollector gps;
+  const WalkResult walked = walk(log, {&messages, &vehicle, &gps}, options.progress);
+
+  PrescanResult result;
+  result.status = walked.status;
+  result.vehicle = vehicle.info();
+  result.gps_offset_ns = gps.offset();
+  result.rows = walked.rows;
+  result.skipped_bytes = walked.skipped_bytes;
+  result.fmt_conflicts = walked.fmt_conflicts;
+  result.fmt_errors = walked.fmt_errors;
+  for (const MessageLayout& layout : walked.layouts) {
+    result.add(messages.info(layout));
+  }
+  return result;
 }
 
 }  // namespace pj_drone::ardupilot_new

@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-#include "pj_drone_core/ardupilot_new/common/log_metadata.hpp"
+#include "pj_drone_core/ardupilot_new/log_metadata.hpp"
 
 namespace ardupilot_detail {
 

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-// pj_drone_ardupilot_compare <log.BIN> [reordered.BIN | --speed]: times the old Parser and the new prescan + decode on
-// one log, then checks that they deliver the same thing. Exit code 1 when they differ.
+// pj_drone_ardupilot_compare <log.BIN> [reordered.BIN | --speed | --dump | --digest]: times the old Parser and the new
+// prescan + decode on one log, then checks that they deliver the same thing. Exit code 1 when they differ. --digest
+// prints a digest of the new core's output alone, to diff two builds of it.
 //
 // The old Parser fixes a message's units and scales at its first row, so it misses a UNIT / MULT / FMTU row that comes
 // later in the log; the new prescan does not. For a log where that happens, give a second file with the same packets
@@ -76,6 +77,72 @@ class PrintSink : public new_ap::TopicSink {
   std::vector<std::string> names_;
 };
 
+/// Prints a digest of everything the new core delivers (decode for each host option, a walk with every collector,
+/// and the prescan summary), one line per item, so two builds of the new core can be compared with a plain diff.
+void printDigest(const uint8_t* data, size_t size) {
+  const new_ap::PrescanResult info = new_ap::prescan({data, size});
+  std::printf(
+      "prescan status=%d vehicle=%s gps_offset=%lld packets=%llu skipped=%llu conflicts=%u fmt_errors=%u\n",
+      static_cast<int>(info.status), new_ap::vehicleName(info.vehicle.type),
+      static_cast<long long>(info.gps_offset_ns.value_or(-1)), static_cast<unsigned long long>(info.rows),
+      static_cast<unsigned long long>(info.skipped_bytes), info.fmt_conflicts, info.fmt_errors);
+
+  for (const bool gps_time : {false, true}) {
+    for (const bool hash_instance : {false, true}) {
+      for (const auto& [name, d] : compare_support::digestNew(data, size, hash_instance, gps_time)) {
+        std::printf(
+            "decode gps=%d hash=%d %s rows=%llu hash=%016llx desc=\"%s\"\n", gps_time, hash_instance, name.c_str(),
+            static_cast<unsigned long long>(d.rows), static_cast<unsigned long long>(d.hash),
+            d.message_description.c_str());
+        for (const std::string& field : d.fields) {
+          std::printf("  field %s\n", field.c_str());
+        }
+      }
+    }
+  }
+
+  for (const bool gps_time : {false, true}) {
+    const compare_support::Collected r = compare_support::collectAll(data, size, gps_time);
+    std::printf(
+        "collect gps=%d status=%d vehicle=%s gps_offset=%lld\n", gps_time, static_cast<int>(r.status),
+        new_ap::vehicleName(r.vehicle.type), static_cast<long long>(r.gps_offset_ns.value_or(-1)));
+    uint64_t hash = 14695981039346656037ULL;
+    for (const auto& p : r.parameters) {
+      compare_support::mix(hash, p.name.data(), p.name.size());
+      compare_support::mix(hash, &p.value, sizeof(p.value));
+    }
+    std::printf("  parameters %zu %016llx\n", r.parameters.size(), static_cast<unsigned long long>(hash));
+    hash = 14695981039346656037ULL;
+    for (const auto& m : r.messages) {
+      compare_support::mix(hash, &m.timestamp_ns, sizeof(m.timestamp_ns));
+      compare_support::mix(hash, m.message.data(), m.message.size());
+      compare_support::mix(hash, &m.severity, sizeof(m.severity));
+    }
+    std::printf("  messages %zu %016llx\n", r.messages.size(), static_cast<unsigned long long>(hash));
+    hash = 14695981039346656037ULL;
+    for (const auto& a : r.arm_changes) {
+      compare_support::mix(hash, &a.timestamp_ns, sizeof(a.timestamp_ns));
+      const int64_t fields[] = {a.armed, a.checks, a.forced, a.method};
+      compare_support::mix(hash, fields, sizeof(fields));
+    }
+    std::printf("  arm %zu %016llx\n", r.arm_changes.size(), static_cast<unsigned long long>(hash));
+    hash = 14695981039346656037ULL;
+    for (const auto& m : r.mode_changes) {
+      compare_support::mix(hash, &m.timestamp_ns, sizeof(m.timestamp_ns));
+      const int64_t fields[] = {m.mode, m.reason};
+      compare_support::mix(hash, fields, sizeof(fields));
+      compare_support::mix(hash, m.name.data(), m.name.size());
+    }
+    std::printf("  modes %zu %016llx\n", r.mode_changes.size(), static_cast<unsigned long long>(hash));
+    for (const auto& f : r.files) {
+      std::printf(
+          "  file %s size=%llu gaps=%llu overlaps=%llu sha256=%s\n", f.name.c_str(),
+          static_cast<unsigned long long>(f.size), static_cast<unsigned long long>(f.gap_bytes),
+          static_cast<unsigned long long>(f.overlap_bytes), f.sha256.c_str());
+    }
+  }
+}
+
 int main(int argc, char** argv) {
   if (argc < 2) {
     std::fprintf(stderr, "usage: %s <log.BIN> [reordered.BIN]\n", argv[0]);
@@ -96,6 +163,10 @@ int main(int argc, char** argv) {
     new_ap::decode({data, size}, new_ap::prescan({data, size}), options, sink);
     return 0;
   }
+  if (argc >= 3 && std::string(argv[2]) == "--digest") {
+    printDigest(data, size);
+    return 0;
+  }
   std::printf("%s: %.1f MB\n", argv[1], static_cast<double>(size) / 1e6);
 
   // Speed: the samples go nowhere, so what is measured is the walk and the decode.
@@ -107,7 +178,7 @@ int main(int argc, char** argv) {
     old_ap::Parser parser(data, size, std::move(options), &sink);
     report("old Parser (null sink)", secondsSince(start), size);
   }
-  new_ap::LogInfo info;
+  new_ap::PrescanResult info;
   {
     const auto start = Clock::now();
     info = new_ap::prescan({data, size});
@@ -130,12 +201,13 @@ int main(int argc, char** argv) {
     report("old Parser (dialog scan)", secondsSince(start), size);
   }
   {
-    new_ap::ExtractOptions options;
-    options.want = new_ap::Want::kParameters | new_ap::Want::kFiles | new_ap::Want::kMessages;
+    new_ap::ParameterCollector parameters;
+    new_ap::FileCollector files;
+    new_ap::MessageCollector messages;
+    new_ap::VehicleCollector vehicle;
     const auto start = Clock::now();
-    const new_ap::ExtractResult result = new_ap::extract({data, size}, options);
-    report("new extract (dialog scan)", secondsSince(start), size);
-    (void)result;
+    new_ap::walk({data, size}, {&parameters, &files, &messages, &vehicle});
+    report("new walk (dialog scan)", secondsSince(start), size);
   }
 
   if (argc >= 3 && std::string(argv[2]) == "--speed") {
@@ -161,12 +233,12 @@ int main(int argc, char** argv) {
     }
   };
 
-  const auto compare_extract = [&](const char* label, const pj_drone::io::MappedFile& log) {
+  const auto compare_collected = [&](const char* label, const pj_drone::io::MappedFile& log) {
     for (const bool gps_time : {false, true}) {
       const auto start = Clock::now();
-      const std::string diff = compare_support::describeExtractDifferences(log.data(), log.size(), gps_time);
+      const std::string diff = compare_support::describeCollectedDifferences(log.data(), log.size(), gps_time);
       std::printf(
-          "%s extract vs old gps_time=%d: %s (%.1f s)\n", label, gps_time, diff.empty() ? "identical" : "DIFFERENT",
+          "%s collectors vs old gps_time=%d: %s (%.1f s)\n", label, gps_time, diff.empty() ? "identical" : "DIFFERENT",
           secondsSince(start));
       if (!diff.empty()) {
         std::printf("%s", diff.c_str());
@@ -177,7 +249,7 @@ int main(int argc, char** argv) {
 
   if (argc < 3) {
     compare_with_old("original", file);
-    compare_extract("original", file);
+    compare_collected("original", file);
     return differences == 0 ? 0 : 1;
   }
 
@@ -187,8 +259,8 @@ int main(int argc, char** argv) {
     return 2;
   }
   compare_with_old("reordered", reordered);
-  compare_extract("original", file);  // what extract() gathers does not depend on the late metadata
-  compare_extract("reordered", reordered);
+  compare_collected("original", file);  // what the collectors gather does not depend on the late metadata
+  compare_collected("reordered", reordered);
   const std::string order_diff = compare_support::describeDifferences(
       compare_support::digestNew(data, size, false, true),
       compare_support::digestNew(reordered.data(), reordered.size(), false, true));

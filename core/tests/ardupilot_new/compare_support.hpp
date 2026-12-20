@@ -16,9 +16,16 @@
 #include <vector>
 
 #include "pj_drone_core/ardupilot/parser.hpp"
+#include "pj_drone_core/ardupilot_new/collectors/arm_collector.hpp"
+#include "pj_drone_core/ardupilot_new/collectors/file_collector.hpp"
+#include "pj_drone_core/ardupilot_new/collectors/gps_offset_collector.hpp"
+#include "pj_drone_core/ardupilot_new/collectors/message_collector.hpp"
+#include "pj_drone_core/ardupilot_new/collectors/mode_collector.hpp"
+#include "pj_drone_core/ardupilot_new/collectors/parameter_collector.hpp"
+#include "pj_drone_core/ardupilot_new/collectors/vehicle_collector.hpp"
 #include "pj_drone_core/ardupilot_new/decode.hpp"
-#include "pj_drone_core/ardupilot_new/extract.hpp"
 #include "pj_drone_core/ardupilot_new/prescan.hpp"
+#include "pj_drone_core/ardupilot_new/walk/walk.hpp"
 
 namespace compare_support {
 
@@ -183,7 +190,7 @@ inline Digests digestOld(const uint8_t* data, size_t size, bool hash_instance, b
 
 inline Digests digestNew(const uint8_t* data, size_t size, bool hash_instance, bool gps_time) {
   using namespace pj_drone::ardupilot_new;
-  const LogInfo info = prescan({data, size});
+  const PrescanResult info = prescan({data, size});
   DecodeOptions options;
   options.hash_instance = hash_instance;
   options.use_gps_time = gps_time;
@@ -240,9 +247,45 @@ inline std::string describeDifferences(const Digests& old_digests, const Digests
   return out.str();
 }
 
-/// The old Parser's and the new extract()'s parameters, files, MSG, ARM and MODE rows, compared one by one. Empty when
+/// What the new collectors gather from one walk, with the times and mode names applied as a host would.
+struct Collected {
+  pj_drone::ardupilot_new::Status status = pj_drone::ardupilot_new::Status::kOk;
+  pj_drone::ardupilot_new::VehicleInfo vehicle;
+  std::optional<int64_t> gps_offset_ns;
+  std::vector<pj_drone::ardupilot_new::Parameter> parameters;
+  std::vector<pj_drone::ardupilot_new::EmbeddedFile> files;
+  std::vector<pj_drone::ardupilot_new::LogMessage> messages;
+  std::vector<pj_drone::ardupilot_new::ArmChange> arm_changes;
+  std::vector<pj_drone::ardupilot_new::ModeChange> mode_changes;
+};
+
+/// Walks the log once with every collector. `gps_time` shifts the times by the GPS offset when the log has one.
+inline Collected collectAll(const uint8_t* data, size_t size, bool gps_time) {
+  using namespace pj_drone::ardupilot_new;
+  VehicleCollector vehicle;
+  GpsOffsetCollector gps;
+  ParameterCollector parameters;
+  FileCollector files;
+  MessageCollector messages;
+  ArmCollector arm;
+  ModeCollector modes;
+  Collected got;
+  got.status = walk({data, size}, {&vehicle, &gps, &parameters, &files, &messages, &arm, &modes}).status;
+  got.vehicle = vehicle.info();
+  got.gps_offset_ns = gps.offset();
+  const int64_t offset = gps_time ? got.gps_offset_ns.value_or(0) : 0;
+  const ModeOverrides no_overrides;
+  got.parameters = parameters.take();
+  got.files = files.take();
+  got.messages = messages.take(offset);
+  got.arm_changes = arm.take(offset);
+  got.mode_changes = modes.take(offset, resolveModeOverride(no_overrides, got.vehicle));
+  return got;
+}
+
+/// The old Parser's and the new collectors' parameters, files, MSG, ARM and MODE rows, compared one by one. Empty when
 /// they are the same.
-inline std::string describeExtractDifferences(const uint8_t* data, size_t size, bool gps_time) {
+inline std::string describeCollectedDifferences(const uint8_t* data, size_t size, bool gps_time) {
   namespace old_ap = pj_drone::ardupilot;
   namespace new_ap = pj_drone::ardupilot_new;
   std::ostringstream out;
@@ -252,12 +295,7 @@ inline std::string describeExtractDifferences(const uint8_t* data, size_t size, 
   old_options.apply_gps_time = gps_time;
   const old_ap::Parser parser(data, size, std::move(old_options), nullptr);
 
-  new_ap::ExtractOptions options;
-  options.want = new_ap::Want::kParameters | new_ap::Want::kFiles | new_ap::Want::kMessages | new_ap::Want::kArm |
-                 new_ap::Want::kModes;
-  options.use_gps_time = gps_time;
-  const new_ap::ExtractResult result = new_ap::extract({data, size}, options);
-  const new_ap::Extracted& got = result.data;
+  const Collected got = collectAll(data, size, gps_time);
 
   const auto expect_size = [&](const char* what, size_t a, size_t b) {
     if (a != b) {
@@ -316,14 +354,8 @@ inline std::string describeExtractDifferences(const uint8_t* data, size_t size, 
     }
   }
 
-  // extract() learns the same about the log as prescan().
-  const new_ap::LogInfo scanned = new_ap::prescan({data, size});
-  if (scanned.messages.size() != result.info.messages.size() || scanned.gps_offset_ns != result.info.gps_offset_ns ||
-      scanned.vehicle.type != result.info.vehicle.type || scanned.packet_count != result.info.packet_count) {
-    out << "extract() info differs from prescan()\n";
-  }
   // The two cores have a VehicleType of their own: compare them by name.
-  if (std::string(old_ap::vehicleName(parser.vehicle().type)) != new_ap::vehicleName(result.info.vehicle.type)) {
+  if (std::string(old_ap::vehicleName(parser.vehicle().type)) != new_ap::vehicleName(got.vehicle.type)) {
     out << "vehicle differs\n";
   }
   return out.str();

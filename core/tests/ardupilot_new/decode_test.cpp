@@ -30,8 +30,7 @@ class RecordingSink : public TopicSink {
  public:
   size_t declareTopic(const TopicDecl& topic) override {
     topics.push_back(topic);
-    schema_names.push_back(topic.schema->name);  // the schema pointer is only valid during the decode
-    topics.back().schema = nullptr;
+    rows_before_topic.push_back(rows.size());
     return topics.size() - 1;
   }
   bool append(size_t topic, int64_t timestamp_ns, const SampleValue* values, size_t count) override {
@@ -47,7 +46,7 @@ class RecordingSink : public TopicSink {
 
   std::deque<std::string> owned_text;  // a deque: growing it keeps the views into it valid
   std::vector<TopicDecl> topics;
-  std::vector<std::string> schema_names;
+  std::vector<size_t> rows_before_topic;  // by topic: the rows appended when it was declared
   std::vector<Row> rows;
   size_t fail_after = static_cast<size_t>(-1);
 };
@@ -73,21 +72,23 @@ void attRow(bb::Bytes& out, uint64_t time_us, int16_t roll) {
   bb::put<int16_t>(out, roll);
 }
 
-DecodeResult run(const bb::Bytes& log, RecordingSink& sink, DecodeOptions options = {}) {
+// By reference: DecodeResult::mode_table may point into the caller's options.
+DecodeResult run(const bb::Bytes& log, RecordingSink& sink, const DecodeOptions& options = {}) {
   const ByteSpan span{log.data(), log.size()};
-  const LogInfo info = prescan(span);
+  const PrescanResult info = prescan(span);
   return decode(span, info, options, sink);
 }
 
 }  // namespace
 
-TEST(Decode, DeclaresEveryTopicBeforeTheFirstSample) {
+TEST(Decode, DeclaresEachTopicAtItsFirstRow) {
   bb::Bytes log;
   imuFormat(log);
   attFormat(log);
-  imuRow(log, 1, 0, 1.f);
+  attRow(log, 1, 10);
   imuRow(log, 2, 1, 2.f);
-  attRow(log, 3, 10);
+  imuRow(log, 3, 0, 1.f);
+  imuRow(log, 4, 1, 2.f);
 
   RecordingSink sink;
   const DecodeResult result = run(log, sink);
@@ -95,12 +96,33 @@ TEST(Decode, DeclaresEveryTopicBeforeTheFirstSample) {
   EXPECT_EQ(result.topics, 3u);
   EXPECT_EQ(result.series, 8u);  // IMU/0 and IMU/1 have 3 fields each, ATT has 2
   ASSERT_EQ(sink.topics.size(), 3u);
-  EXPECT_EQ(sink.topics[0].name, "IMU/0");
+  EXPECT_EQ(sink.topics[0].name, "ATT");
   EXPECT_EQ(sink.topics[1].name, "IMU/1");
-  EXPECT_EQ(sink.topics[2].name, "ATT");
+  EXPECT_EQ(sink.topics[2].name, "IMU/0");
   EXPECT_EQ(sink.topics[1].instance, 1);
-  EXPECT_EQ(sink.topics[2].instance, -1);
-  EXPECT_EQ(sink.schema_names[0], "IMU");
+  EXPECT_EQ(sink.topics[0].instance, -1);
+  EXPECT_EQ(sink.rows_before_topic, (std::vector<size_t>{0, 1, 2}));  // right before its first row
+}
+
+TEST(Decode, InstancesAreSplitByAnFmtuThatComesAfterTheData) {
+  bb::Bytes log;
+  bb::metaFormats(log);
+  bb::fmt(log, 20, 3 + 8 + 1 + 4, "BARO", "QBf", "TimeUS,Sensor,Press");
+  const auto baro = [&](uint64_t time_us, uint8_t sensor) {
+    bb::header(log, 20);
+    bb::put<uint64_t>(log, time_us);
+    bb::put<uint8_t>(log, sensor);
+    bb::put<float>(log, 1.f);
+  };
+  baro(1, 0);
+  baro(2, 1);
+  bb::fmtu(log, 20, "s#P", "F--");  // only the unit "#" names the instance column, and it comes last
+  RecordingSink sink;
+  run(log, sink);
+
+  ASSERT_EQ(sink.topics.size(), 2u);
+  EXPECT_EQ(sink.topics[0].name, "BARO/0");
+  EXPECT_EQ(sink.topics[1].name, "BARO/1");
 }
 
 TEST(Decode, HashInstanceNamesTheInstanceTopics) {
@@ -186,14 +208,17 @@ TEST(Decode, GpsTimeShiftsTimestampsOnlyWhenAsked) {
   bb::put<uint16_t>(log, 2200);
 
   RecordingSink boot;
-  run(log, boot);
+  const DecodeResult on_boot = run(log, boot);
   RecordingSink utc;
   DecodeOptions options;
   options.use_gps_time = true;
-  run(log, utc, options);
+  const DecodeResult on_utc = run(log, utc, options);
 
   EXPECT_EQ(boot.rows[0].timestamp_ns, 1'000'000'000);
   EXPECT_GT(utc.rows[0].timestamp_ns, 1'000'000'000'000'000'000LL);
+  // The result reports the offset the samples got, so a host puts its collectors' rows on the same clock.
+  EXPECT_EQ(on_boot.time_offset_ns, 0);
+  EXPECT_EQ(on_utc.time_offset_ns, utc.rows[0].timestamp_ns - boot.rows[0].timestamp_ns);
 }
 
 TEST(Decode, ARowWithoutATimeColumnTakesTheLastTime) {
@@ -211,6 +236,72 @@ TEST(Decode, ARowWithoutATimeColumnTakesTheLastTime) {
   ASSERT_EQ(sink.rows.size(), 3u);
   EXPECT_EQ(sink.rows[0].timestamp_ns, 0);
   EXPECT_EQ(sink.rows[2].timestamp_ns, 7000);
+}
+
+TEST(Decode, ARowWithoutATimeColumnTakesTheTimeOfTheLastDataRowNotOfAMetaRow) {
+  bb::Bytes log;
+  bb::metaFormats(log);
+  bb::fmt(log, 20, 3 + 1, "NOTM", "B", "Value");
+  attFormat(log);
+  attRow(log, 7, 0);
+  bb::unit(log, 'm', "m");  // a UNIT row has a TimeUS of its own (0 here)
+  bb::header(log, 20);
+  bb::put<uint8_t>(log, 1);
+  RecordingSink sink;
+  run(log, sink);
+
+  ASSERT_EQ(sink.rows.size(), 2u);
+  EXPECT_EQ(sink.rows[1].timestamp_ns, 7000);
+}
+
+TEST(Decode, TheLastTimeIsThatOfTheLastDeliveredRowWithOne) {
+  bb::Bytes log;
+  bb::metaFormats(log);
+  imuFormat(log);
+  attFormat(log);
+  imuRow(log, 5000, 0, 1.f);
+  attRow(log, 9000, 0);
+  imuRow(log, 7000, 0, 1.f);  // log order, not the largest time
+  bb::unit(log, 's', "s");    // a meta row (TimeUS 0) is not delivered: it does not move it
+  RecordingSink sink;
+  EXPECT_EQ(run(log, sink).last_time_ns, 7'000'000);
+
+  RecordingSink empty_sink;
+  EXPECT_FALSE(run({}, empty_sink).last_time_ns.has_value());
+}
+
+TEST(Decode, ARedefinedIdIsFramedByItsFirstDefinitionAsInThePrescan) {
+  bb::Bytes log;
+  attFormat(log);
+  attRow(log, 1, 10);
+  bb::fmt(log, kAtt, 3 + 8 + 4, "ATT2", "Qi", "TimeUS,Other");  // same id, another length: ignored
+  attRow(log, 2, 20);
+  const ByteSpan span{log.data(), log.size()};
+  const PrescanResult info = prescan(span);
+  RecordingSink sink;
+  decode(span, info, {}, sink);
+
+  EXPECT_EQ(info.fmt_conflicts, 1u);
+  ASSERT_EQ(sink.topics.size(), 1u);
+  EXPECT_EQ(sink.topics[0].name, "ATT");
+  ASSERT_EQ(sink.rows.size(), 2u);
+  EXPECT_EQ(sink.rows[1].timestamp_ns, 2000);
+  EXPECT_DOUBLE_EQ(std::get<double>(sink.rows[1].values[1]), 0.2);
+}
+
+TEST(Decode, ADefinitionLongerThanItsPacketGivesNoTopic) {
+  bb::Bytes log;
+  bb::fmt(log, 22, 3 + 4, "BAD", "QB", "TimeUS,V");  // the fields need 9 bytes, the packet holds 4
+  bb::header(log, 22);
+  bb::put<uint32_t>(log, 0);
+  attFormat(log);
+  attRow(log, 1, 0);
+  RecordingSink sink;
+  run(log, sink);
+
+  ASSERT_EQ(sink.topics.size(), 1u);
+  EXPECT_EQ(sink.topics[0].name, "ATT");
+  EXPECT_EQ(sink.rows.size(), 1u);
 }
 
 TEST(Decode, StringFieldsAreViews) {
@@ -235,7 +326,7 @@ TEST(Decode, SinkCanAbort) {
   RecordingSink sink;
   sink.fail_after = 3;
   const DecodeResult result = run(log, sink);
-  EXPECT_EQ(result.status, Status::kSinkError);
+  EXPECT_EQ(result.status, Status::kFailed);
   EXPECT_EQ(sink.rows.size(), 3u);
 }
 
@@ -298,8 +389,9 @@ TEST(Decode, ModeRowsAreNamedForTheVehicleEvenWhenItIsKnownLast) {
   const Row& row = modeRow(sink);
   ASSERT_EQ(row.values.size(), 4u);  // TimeUS, Mode, Rsn and the derived ModeName
   EXPECT_EQ(std::get<std::string_view>(row.values[3]), "AUTO");
-  EXPECT_EQ(sink.topics[1].fields.back().name, "ModeName");
-  EXPECT_EQ(sink.topics[1].fields.back().type, ValueType::kString);
+  const TopicDecl& mode = sink.topics[row.topic];
+  EXPECT_EQ(mode.fields.back().name, "ModeName");
+  EXPECT_EQ(mode.fields.back().type, ValueType::kString);
 }
 
 TEST(Decode, AModeTheTableLacksIsUnknown) {
@@ -315,8 +407,30 @@ TEST(Decode, AUserModeTableReplacesTheBuiltInOne) {
   DecodeOptions options;
   options.mode_overrides = {entry};
   RecordingSink sink;
-  run(modeLog(2, 3), sink, options);
+  const DecodeResult result = run(modeLog(2, 3), sink, options);
   EXPECT_EQ(std::get<std::string_view>(modeRow(sink).values[3]), "MY AUTO");
+  EXPECT_EQ(result.mode_table, &options.mode_overrides[0]);
+}
+
+// The table the result reports is the one that named the ModeName column, so a ModeCollector given it names the same.
+TEST(Decode, ReportsTheModeTableThatNamedTheRows) {
+  const bb::Bytes log = modeLog(2, 3);  // Copter, mode 3
+  const ByteSpan span{log.data(), log.size()};
+  const PrescanResult info = prescan(span);
+  RecordingSink sink;
+  ModeCollector modes;
+  const DecodeResult result = decode(span, info, {}, sink, {&modes});
+
+  ASSERT_NE(result.mode_table, nullptr);
+  EXPECT_EQ(result.mode_table, resolveModeOverride({}, info.vehicle));  // the built-in Copter table
+  const std::vector<ModeChange> changes = modes.take(result.time_offset_ns, result.mode_table);
+  ASSERT_EQ(changes.size(), 1u);
+  EXPECT_EQ(changes[0].name, std::get<std::string_view>(modeRow(sink).values[3]));
+}
+
+TEST(Decode, AVehicleWithoutAModeTableReportsNone) {
+  RecordingSink sink;
+  EXPECT_EQ(run(modeLog(12, 3), sink).mode_table, nullptr);  // Blimp has no mode enum
 }
 
 TEST(Decode, TopicsAreDescribedByTheMetadataOfTheVehicle) {

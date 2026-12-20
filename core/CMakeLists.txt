@@ -41,19 +41,24 @@ add_custom_command(
   VERBATIM)
 
 add_library(pj_drone_core STATIC
-  src/ardupilot_new/collectors/builtin_collectors.cpp
+  src/ardupilot_new/collectors/arm_collector.cpp
+  src/ardupilot_new/collectors/file_collector.cpp
+  src/ardupilot_new/collectors/gps_offset_collector.cpp
+  src/ardupilot_new/collectors/message_collector.cpp
+  src/ardupilot_new/collectors/message_info_collector.cpp
+  src/ardupilot_new/collectors/mode_collector.cpp
+  src/ardupilot_new/collectors/parameter_collector.cpp
+  src/ardupilot_new/collectors/vehicle_collector.cpp
   src/ardupilot_new/decode.cpp
-  src/ardupilot_new/extract.cpp
-  src/ardupilot_new/log_tools.cpp
-  src/ardupilot_new/common/embedded_file.cpp
-  src/ardupilot_new/common/gps_time.cpp
-  src/ardupilot_new/common/log_metadata.cpp
-  src/ardupilot_new/common/mode_xml.cpp
-  src/ardupilot_new/common/mode_table.cpp
+  src/ardupilot_new/log_metadata.cpp
   src/ardupilot_new/prescan.cpp
-  src/ardupilot_new/common/schema.cpp
-  src/ardupilot_new/common/value_codec.cpp
-  src/ardupilot_new/common/vehicle.cpp
+  src/ardupilot_new/tools/embedded_file_tools.cpp
+  src/ardupilot_new/tools/mode_tools.cpp
+  src/ardupilot_new/tools/parameter_tools.cpp
+  src/ardupilot_new/walk/format.cpp
+  src/ardupilot_new/walk/layout.cpp
+  src/ardupilot_new/walk/value_codec.cpp
+  src/ardupilot_new/walk/walk.cpp
   src/ardupilot/parser.cpp
   src/ardupilot/deferred_modes.cpp
   src/ardupilot/log_metadata.cpp
@@ -77,35 +82,44 @@ target_compile_features(pj_drone_core PUBLIC cxx_std_17)
 target_compile_options(pj_drone_core PRIVATE ${PJ_WARNING_FLAGS})
 set_target_properties(pj_drone_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-# Optional: reading a user's MAVLink XML (parseMavlinkModeXml) needs pugixml. Builds that provide it (PJ4, through
-# Conan) get the feature; a build without it (PJ3) compiles the same sources and the call fails with an error.
-if(NOT TARGET pugixml::pugixml)
-  find_package(pugixml QUIET)
-endif()
-if(TARGET pugixml::pugixml)
-  # The dependency is private, but a static library hands it on to its consumers: make the target visible to them.
-  get_target_property(_pj_pugixml_imported pugixml::pugixml IMPORTED)
-  if(_pj_pugixml_imported)
-    set_target_properties(pugixml::pugixml PROPERTIES IMPORTED_GLOBAL TRUE)
+# Optional: reading a user's mode file (parseModeFile) needs pugixml for a MAVLink XML and nlohmann_json for a JSON file.
+# Builds that provide them (PJ4, through Conan) get the format; a build without one (PJ3) compiles the same sources and
+# the call fails with an error for that format.
+function(pj_drone_optional_dependency target package define label)
+  if(NOT TARGET ${target})
+    find_package(${package} QUIET)
+    # Found here, so only this directory sees it. The dependency is private, but a static library hands it on to its
+    # consumers: make the target visible to them. (One the parent already declared needs nothing.)
+    if(TARGET ${target})
+      get_target_property(_pj_imported ${target} IMPORTED)
+      if(_pj_imported)
+        set_target_properties(${target} PROPERTIES IMPORTED_GLOBAL TRUE)
+      endif()
+    endif()
   endif()
-  target_link_libraries(pj_drone_core PRIVATE pugixml::pugixml)
-  target_compile_definitions(pj_drone_core PUBLIC PJ_DRONE_HAS_MODE_XML)
-  message(STATUS "pj_drone_core: MAVLink XML mode files enabled (pugixml found)")
-else()
-  message(STATUS "pj_drone_core: MAVLink XML mode files disabled (pugixml not found)")
-endif()
+  if(TARGET ${target})
+    target_link_libraries(pj_drone_core PRIVATE ${target})
+    target_compile_definitions(pj_drone_core PUBLIC ${define})
+    message(STATUS "pj_drone_core: ${label} mode files enabled (${package} found)")
+  else()
+    message(STATUS "pj_drone_core: ${label} mode files disabled (${package} not found)")
+  endif()
+endfunction()
+pj_drone_optional_dependency(pugixml::pugixml pugixml PJ_DRONE_HAS_MODE_XML "MAVLink XML")
+pj_drone_optional_dependency(nlohmann_json::nlohmann_json nlohmann_json PJ_DRONE_HAS_MODE_JSON "JSON")
 
 if(PJ_BUILD_TESTS)
   find_package(GTest REQUIRED)
   add_executable(pj_drone_core_test
+    tests/ardupilot_new/collectors_test.cpp
+    tests/ardupilot_new/collectors/mode_collector_test.cpp
+    tests/ardupilot_new/collectors/vehicle_collector_test.cpp
     tests/ardupilot_new/decode_test.cpp
-    tests/ardupilot_new/extract_test.cpp
-    tests/ardupilot_new/log_tools_test.cpp
-    tests/ardupilot_new/common/gps_time_test.cpp
-    tests/ardupilot_new/common/mode_xml_test.cpp
     tests/ardupilot_new/prescan_test.cpp
-    tests/ardupilot_new/common/schema_test.cpp
-    tests/ardupilot_new/common/vehicle_test.cpp
+    tests/ardupilot_new/tools/embedded_file_tools_test.cpp
+    tests/ardupilot_new/tools/mode_tools_test.cpp
+    tests/ardupilot_new/tools/parameter_tools_test.cpp
+    tests/ardupilot_new/walk/walk_test.cpp
     tests/ardupilot_parser_test.cpp
     tests/log_metadata_test.cpp
     tests/log_tools_test.cpp

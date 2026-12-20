@@ -1,6 +1,7 @@
-# pugixml reads the user's XML files: MAVLink mode files in pj_drone::core (only when it finds pugixml, so it is required
-# here to keep that feature from being silently switched off) and LogMessages.xml in log_metadata.cpp.
+# pugixml and nlohmann_json read the user's mode files in pj_drone::core (only when it finds them, so they are required
+# here to keep that feature from being silently switched off); pugixml also reads LogMessages.xml in log_metadata.cpp.
 find_package(pugixml REQUIRED)
+find_package(nlohmann_json REQUIRED)
 
 add_library(data_load_ardupilot SHARED ardupilot_source.cpp ardupilot_dialog.cpp ardupilot_markers.cpp ardupilot_log.cpp
   mode_overrides.cpp log_metadata.cpp host_topic_sink.cpp)

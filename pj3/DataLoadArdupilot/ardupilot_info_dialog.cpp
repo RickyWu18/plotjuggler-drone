@@ -16,7 +16,7 @@
 #include <QVector>
 #include <algorithm>
 
-#include "pj_drone_core/ardupilot_new/log_tools.hpp"
+#include "pj_drone_core/ardupilot_new/tools/parameter_tools.hpp"
 #include "qt_path.h"
 #include "ui_ardupilot_info_dialog.h"
 
@@ -138,7 +138,7 @@ ArdupilotInfoDialog::ArdupilotInfoDialog(
   mtable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
 
   for (int row = 0; row < static_cast<int>(msgs.size()); row++) {
-    auto* tsItem = new QTableWidgetItem(QString::fromStdString(ap::formatMessageTimestamp(msgs[row].seconds())));
+    auto* tsItem = new QTableWidgetItem(QString::fromStdString(msgs[row].formatTimestamp()));
     tsItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
     mtable->setItem(row, 0, tsItem);
     mtable->setItem(row, 1, new QTableWidgetItem(QString::fromStdString(msgs[row].message)));
@@ -187,7 +187,7 @@ void ArdupilotInfoDialog::onExport() {
     visible.push_back(_params[static_cast<size_t>(idx)]);
   }
 
-  if (!ap::writeTextFile(pathFromQString(path), ap::buildParamFileText(visible))) {
+  if (!ap::writeParamFile(pathFromQString(path), visible)) {
     QMessageBox::warning(this, "Export Failed", "Could not open file for writing:\n" + path);
   }
 }
