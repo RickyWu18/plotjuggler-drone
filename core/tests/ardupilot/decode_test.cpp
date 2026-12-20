@@ -5,6 +5,8 @@
 #include <gtest/gtest.h>
 
 #include <deque>
+#include <string>
+#include <vector>
 
 #include "bin_builder.hpp"
 #include "pj_drone_core/ardupilot/prescan.hpp"
@@ -466,4 +468,146 @@ TEST(Decode, AMessageTheMetadataDoesNotKnowHasNoDescription) {
   run(log, sink, options);
   EXPECT_EQ(sink.topics[0].description, "");
   EXPECT_EQ(sink.topics[0].fields[1].description, "");
+}
+
+// ---- Framing ----
+
+TEST(Decode, MessageIdZeroIsAnOrdinaryMessage) {
+  bb::Bytes log;
+  bb::fmt(log, 0, 3 + 8 + 4 + 4, "CTUN", "Qff", "TimeUS,A,B");
+  bb::header(log, 0);
+  bb::put<uint64_t>(log, 7);
+  bb::put<float>(log, 1.f);
+  bb::put<float>(log, 2.f);
+  RecordingSink sink;
+  run(log, sink);
+  ASSERT_EQ(sink.rows.size(), 1u);
+  EXPECT_EQ(sink.topics[sink.rows[0].topic].name, "CTUN");
+}
+
+TEST(Decode, APacketLongerThanTheRestOfTheLogIsSteppedOverAndTheRowsAfterItStillCome) {
+  constexpr uint8_t kBig = 171;
+  bb::Bytes log;
+  bb::fmt(log, kBig, 255, "BIG", "Q", "TimeUS");
+  attFormat(log);
+  attRow(log, 1, 0);
+  bb::header(log, kBig);  // claims 252 payload bytes; far fewer remain
+  attRow(log, 2, 0);
+  RecordingSink sink;
+  run(log, sink);
+  ASSERT_EQ(sink.rows.size(), 2u);
+  EXPECT_EQ(sink.rows[1].timestamp_ns, 2000);
+}
+
+// ---- MODE names from the firmware string ----
+
+namespace {
+
+constexpr uint8_t kMsg = 31;
+
+void modeFormats(bb::Bytes& log) {
+  bb::fmt(log, kVer, 3 + 8 + 1 + 64, "VER", "QBZ", "TimeUS,BU,FWS");
+  bb::fmt(log, kMode, 3 + 8 + 1 + 1, "MODE", "QBB", "TimeUS,Mode,Rsn");
+  bb::fmt(log, kMsg, 3 + 8 + 64, "MSG", "QZ", "TimeUS,Message");
+}
+
+void verRow(bb::Bytes& log, uint8_t build_id, const std::string& firmware) {
+  bb::header(log, kVer);
+  bb::put<uint64_t>(log, 1);
+  bb::put<uint8_t>(log, build_id);
+  bb::putStr(log, firmware, 64);
+}
+
+void modeRowOf(bb::Bytes& log, uint8_t mode) {
+  bb::header(log, kMode);
+  bb::put<uint64_t>(log, 1);
+  bb::put<uint8_t>(log, mode);
+  bb::put<uint8_t>(log, 0);
+}
+
+void msgRow(bb::Bytes& log, const std::string& text) {
+  bb::header(log, kMsg);
+  bb::put<uint64_t>(log, 1);
+  bb::putStr(log, text, 64);
+}
+
+/// The ModeName column of every MODE row the sink got.
+std::vector<std::string> modeNames(const RecordingSink& sink) {
+  std::vector<std::string> names;
+  for (const Row& row : sink.rows) {
+    if (sink.topics[row.topic].name == "MODE") {
+      names.emplace_back(std::get<std::string_view>(row.values.back()));
+    }
+  }
+  return names;
+}
+
+}  // namespace
+
+TEST(Decode, AVehicleKnownOnlyFromTheFirmwareBannerNamesTheModes) {
+  bb::Bytes log;
+  modeFormats(log);
+  msgRow(log, "ArduPlane V4.5.0 (abc)");
+  modeRowOf(log, 5);
+  RecordingSink sink;
+  run(log, sink);
+  EXPECT_EQ(modeNames(sink), std::vector<std::string>{"FBWA"});  // Plane's mode 5, not Copter's LOITER
+}
+
+TEST(Decode, VehicleSourcesInConflictLeaveTheModesUnnamed) {
+  bb::Bytes log;
+  modeFormats(log);
+  verRow(log, 3, "ArduCopter V4.5.0");  // BU says Plane, FWS says Copter: neither is picked
+  modeRowOf(log, 5);
+  RecordingSink sink;
+  const DecodeResult result = run(log, sink);
+  EXPECT_EQ(result.mode_table, nullptr);
+  EXPECT_EQ(modeNames(sink), std::vector<std::string>{"Unknown(5)"});
+}
+
+TEST(Decode, AUserEntryMatchingTheFirmwareNamesTheModesDespiteAConflict) {
+  bb::Bytes log;
+  modeFormats(log);
+  verRow(log, 3, "ArduCopter V4.5.0");
+  modeRowOf(log, 5);
+  ModeOverride entry;
+  entry.match = "ArduCopter";
+  entry.modes = {{5, "LOITER"}};
+  DecodeOptions options;
+  options.mode_overrides = {entry};
+  RecordingSink sink;
+  run(log, sink, options);
+  EXPECT_EQ(modeNames(sink), std::vector<std::string>{"LOITER"});
+}
+
+TEST(Decode, AUserEntryMatchingTheFirmwareAlsoNamesTheModesBeforeIt) {
+  bb::Bytes log;
+  modeFormats(log);
+  modeRowOf(log, 30);
+  verRow(log, 2, "MyBuild [ArduCopter V4.5.0]");
+  modeRowOf(log, 30);
+  ModeOverride entry;
+  entry.match = "MyBuild";
+  entry.modes = {{30, "FOO"}};
+  DecodeOptions options;
+  options.mode_overrides = {entry};
+  RecordingSink sink;
+  run(log, sink, options);
+  EXPECT_EQ(modeNames(sink), (std::vector<std::string>{"FOO", "FOO"}));
+}
+
+TEST(Decode, ModeRowsDeliveredBeforeACancelAreNamed) {
+  bb::Bytes log;
+  modeFormats(log);
+  verRow(log, 2, "ArduCopter V4.5.0");
+  modeRowOf(log, 5);
+  for (int i = 0; i < 50; i++) {
+    msgRow(log, "padding");
+  }
+  DecodeOptions options;
+  options.progress = [](size_t pos, size_t total) { return pos * 2 < total; };  // cancel halfway
+  RecordingSink sink;
+  const DecodeResult result = run(log, sink, options);
+  EXPECT_EQ(result.status, Status::kCancelled);
+  EXPECT_EQ(modeNames(sink), std::vector<std::string>{"LOITER"});
 }

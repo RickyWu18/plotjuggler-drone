@@ -41,3 +41,16 @@ TEST(ParameterToolsNew, FilterSortsByNameAndBuildsParamFile) {
   std::filesystem::remove(path);
   EXPECT_EQ(text, "A_PARAM,0.25\nB_PARAM,2\n");
 }
+
+TEST(ParameterToolsNew, AnEmptyFilterKeepsEveryParameterSortedByName) {
+  const std::vector<Parameter> params = {{"B", 1.0}, {"C", 2.0}, {"A", 3.0}};
+  const auto all = filterParameters(params, "");
+  ASSERT_EQ(all.size(), 3U);
+  EXPECT_EQ(all[0].name, "A");
+  EXPECT_EQ(all[1].name, "B");
+  EXPECT_EQ(all[2].name, "C");
+}
+
+TEST(ParameterToolsNew, WritingToAPathThatIsNotAFileFails) {
+  EXPECT_FALSE(writeParamFile(std::filesystem::temp_directory_path(), {{"A", 1.0}}));
+}

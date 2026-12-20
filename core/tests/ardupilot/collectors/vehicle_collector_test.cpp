@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <utility>
 
 #include "../bin_builder.hpp"
 #include "pj_drone_core/ardupilot/walk/walk.hpp"
@@ -53,6 +54,68 @@ TEST(Vehicle, BuildIdWins) {
   const VehicleInfo info = detect(log);
   EXPECT_EQ(info.type, VehicleType::kCopter);
   EXPECT_EQ(info.source, VehicleSource::kVerBuildId);
+}
+
+TEST(Vehicle, EveryBuildIdOfApVehicleTypeIsKnown) {
+  const std::pair<uint8_t, VehicleType> table[] = {
+      {1, VehicleType::kRover}, {2, VehicleType::kCopter}, {3, VehicleType::kPlane},  {4, VehicleType::kTracker},
+      {7, VehicleType::kSub},   {9, VehicleType::kPeriph}, {12, VehicleType::kBlimp}, {13, VehicleType::kHeli},
+  };
+  for (const auto& [build_id, type] : table) {
+    bb::Bytes log = formats();
+    ver(log, build_id, "");
+    EXPECT_EQ(detect(log).type, type) << int{build_id};
+  }
+}
+
+TEST(Vehicle, AnUnknownBuildIdFallsBackToTheFirmwareString) {
+  bb::Bytes log = formats();
+  ver(log, 99, "ArduSub V4.5.0");
+  const VehicleInfo info = detect(log);
+  EXPECT_EQ(info.type, VehicleType::kSub);
+  EXPECT_EQ(info.source, VehicleSource::kVerFirmware);
+  EXPECT_FALSE(info.conflict);
+}
+
+TEST(Vehicle, EveryFirmwareNameIsKnown) {
+  const std::pair<const char*, VehicleType> table[] = {
+      {"ArduCopter V4.5.0", VehicleType::kCopter},      {"ArduPlane V4.5.0", VehicleType::kPlane},
+      {"ArduRover V4.5.0", VehicleType::kRover},        {"ArduSub V4.5.0", VehicleType::kSub},
+      {"AntennaTracker V4.5.0", VehicleType::kTracker}, {"Blimp V4.5.0", VehicleType::kBlimp},
+  };
+  for (const auto& [firmware, type] : table) {
+    bb::Bytes log = formats();
+    msg(log, firmware);
+    EXPECT_EQ(detect(log).type, type) << firmware;
+  }
+}
+
+TEST(Vehicle, HeliWithCopterFirmwareIsNotAConflict) {
+  bb::Bytes log = formats();
+  ver(log, 13, "ArduCopter V4.5.0");
+  const VehicleInfo info = detect(log);
+  EXPECT_FALSE(info.conflict);
+  EXPECT_EQ(info.type, VehicleType::kHeli);
+  EXPECT_EQ(vehicleFamily(info.type), VehicleType::kCopter);
+}
+
+TEST(Vehicle, AVerFirmwareStringThatNamesNoVehicleFallsBackToMsg) {
+  bb::Bytes log = formats();
+  ver(log, 99, "MyBoard V1");
+  msg(log, "ArduPlane V4.5.0");
+  const VehicleInfo info = detect(log);
+  EXPECT_EQ(info.type, VehicleType::kPlane);
+  EXPECT_EQ(info.source, VehicleSource::kMsgFirmware);
+  EXPECT_EQ(info.firmware, "ArduPlane V4.5.0");
+}
+
+TEST(Vehicle, ALogWithoutVerOrFirmwareIsUnknown) {
+  bb::Bytes log = formats();
+  msg(log, "Init complete");
+  const VehicleInfo info = detect(log);
+  EXPECT_EQ(info.type, VehicleType::kUnknown);
+  EXPECT_EQ(info.source, VehicleSource::kNone);
+  EXPECT_STREQ(vehicleName(info.type), "Unknown");
 }
 
 TEST(Vehicle, FirmwareStringIsUsedWithoutBuildId) {

@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -12,6 +14,7 @@
 #include "pj_drone_core/ardupilot/walk/field_binding.hpp"
 #include "pj_drone_core/ardupilot/walk/format.hpp"
 #include "pj_drone_core/ardupilot/walk/layout.hpp"
+#include "pj_drone_core/ardupilot/walk/value_codec.hpp"
 
 using namespace pj_drone::ardupilot;
 namespace bb = bin_builder_new;
@@ -76,6 +79,27 @@ TEST(Format, HalfFloatReadsAsFloat) {
   const uint8_t one[] = {0x00, 0x3C};  // 1.0 as an IEEE 754 half
   EXPECT_EQ(std::get<float>(readNative(one, *formatInfo('g'))), 1.0f);
   EXPECT_DOUBLE_EQ(readNumber(one, *formatInfo('g')), 1.0);
+}
+
+TEST(Format, HalfFloatCoversSignsSubnormalsAndSpecials) {
+  const auto half = [](uint16_t bits) {
+    const uint8_t bytes[] = {static_cast<uint8_t>(bits), static_cast<uint8_t>(bits >> 8)};
+    return readNumber(bytes, *formatInfo('g'));
+  };
+  EXPECT_EQ(half(0xC000), -2.0);
+  EXPECT_EQ(half(0x3555), 0.333251953125);
+  EXPECT_EQ(half(0x7BFF), 65504.0);  // the largest finite half
+  EXPECT_EQ(half(0x0000), 0.0);
+  EXPECT_FALSE(std::signbit(half(0x0000)));
+  EXPECT_EQ(half(0x8000), 0.0);
+  EXPECT_TRUE(std::signbit(half(0x8000)));
+  EXPECT_EQ(half(0x0001), std::ldexp(1.0, -24));         // the smallest subnormal
+  EXPECT_EQ(half(0x03FF), 1023 * std::ldexp(1.0, -24));  // the largest subnormal
+  EXPECT_EQ(half(0x8001), -std::ldexp(1.0, -24));
+  EXPECT_EQ(half(0x0400), std::ldexp(1.0, -14));  // the smallest normal
+  EXPECT_EQ(half(0x7C00), std::numeric_limits<double>::infinity());
+  EXPECT_EQ(half(0xFC00), -std::numeric_limits<double>::infinity());
+  EXPECT_TRUE(std::isnan(half(0x7E00)));
 }
 
 // ---- Layout ----

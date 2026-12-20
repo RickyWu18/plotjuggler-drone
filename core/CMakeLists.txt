@@ -106,9 +106,11 @@ if(PJ_BUILD_TESTS)
   find_package(GTest REQUIRED)
   add_executable(pj_drone_core_test
     tests/ardupilot/collectors_test.cpp
+    tests/ardupilot/collectors/file_collector_test.cpp
     tests/ardupilot/collectors/mode_collector_test.cpp
     tests/ardupilot/collectors/vehicle_collector_test.cpp
     tests/ardupilot/decode_test.cpp
+    tests/ardupilot/log_metadata_test.cpp
     tests/ardupilot/prescan_test.cpp
     tests/ardupilot/tools/embedded_file_tools_test.cpp
     tests/ardupilot/tools/mode_tools_test.cpp

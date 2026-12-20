@@ -5,7 +5,6 @@
 #include <array>
 #include <cstdint>
 #include <map>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -71,8 +70,8 @@ class MessageInfoCollector final : public Collector {
   FieldBinding<std::string_view> fmtu_mults_{"FMTU.MultIds"};
 
   std::array<bool, 256> defined_{};
-  std::array<Ids, 256> applied_;                 // of defined ids
-  std::array<std::optional<Ids>, 256> pending_;  // the last FMTU of an id whose FMT has not come yet
+  std::array<Ids, 256> applied_;    // of defined ids
+  std::array<Ids, 256> pending_{};  // the FMTUs, merged, of an id whose FMT has not come yet
   std::unordered_map<char, std::string> units_;
   std::map<char, double> mults_;
 };

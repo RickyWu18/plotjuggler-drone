@@ -52,10 +52,8 @@ bool MessageInfoCollector::wants(const MessageLayout& layout) {
   defined_[id] = true;
   applied_[id].units.fill(kNoId);
   applied_[id].mults.fill(kNoId);
-  if (pending_[id]) {
-    merge(applied_[id], *pending_[id]);
-    pending_[id].reset();
-  }
+  merge(applied_[id], pending_[id]);
+  pending_[id] = {};
   return bindAll(layout, unit_id_, unit_label_) || bindAll(layout, mult_id_, mult_value_) ||
          bindAll(layout, fmtu_type_, fmtu_units_, fmtu_mults_);
 }
@@ -91,7 +89,7 @@ void MessageInfoCollector::readFmtu(const RowView& row) {
   if (defined_[type]) {
     merge(applied_[type], ids);
   } else {
-    pending_[type] = ids;  // the FMT row of this type has not come yet
+    merge(pending_[type], ids);  // the FMT row of this type has not come yet
   }
 }
 

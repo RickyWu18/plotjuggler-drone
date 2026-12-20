@@ -146,6 +146,73 @@ TEST(Prescan, AFmtuAfterTheFmtOnlyReplacesTheIdsItGives) {
   EXPECT_DOUBLE_EQ(imu->fields[0].scale, 1e-3);
 }
 
+TEST(Prescan, AFmtuBeforeTheFmtOnlyReplacesTheIdsItGivesToo) {
+  bb::Bytes log;
+  bb::metaFormats(log);
+  bb::unit(log, 'o', "m/s/s");
+  bb::fmtu(log, kImu, "s#o", "F--");
+  bb::fmtu(log, kImu, "", "C");
+  imuFormat(log);
+  const PrescanResult info = scan(log);
+  const MessageInfo* imu = info.find("IMU");
+  ASSERT_NE(imu, nullptr);
+  EXPECT_EQ(imu->fields[2].unit, "m/s/s");
+  EXPECT_DOUBLE_EQ(imu->fields[0].scale, 1e-3);
+}
+
+TEST(Prescan, AMultRowReplacesTheBuiltInValueOfItsId) {
+  bb::Bytes log;
+  bb::metaFormats(log);
+  imuFormat(log);
+  bb::mult(log, 'C', 5.0);
+  bb::fmtu(log, kImu, "", "--C");
+  const PrescanResult info = scan(log);
+  const MessageInfo* imu = info.find("IMU");
+  ASSERT_NE(imu, nullptr);
+  EXPECT_DOUBLE_EQ(imu->fields[2].scale, 5.0);
+  EXPECT_EQ(imu->fields[2].type, ValueType::kFloat64);
+}
+
+TEST(Prescan, AMultOfZeroOrAnUnknownMultIdLeavesTheFieldUnscaled) {
+  bb::Bytes log;
+  bb::metaFormats(log);
+  imuFormat(log);
+  bb::mult(log, 'Z', 0.0);
+  bb::fmtu(log, kImu, "", "Z-z");  // 'z' has no MULT row and no built-in value
+  const PrescanResult info = scan(log);
+  const MessageInfo* imu = info.find("IMU");
+  ASSERT_NE(imu, nullptr);
+  EXPECT_DOUBLE_EQ(imu->fields[0].scale, 1.0);
+  EXPECT_EQ(imu->fields[0].type, ValueType::kUint64);
+  EXPECT_DOUBLE_EQ(imu->fields[2].scale, 1.0);
+  EXPECT_EQ(imu->fields[2].type, ValueType::kFloat32);
+}
+
+TEST(Prescan, ADimensionlessMultOverridesTheImplicitScaleOfALegacyFormat) {
+  bb::Bytes log;
+  bb::metaFormats(log);
+  attFormat(log);
+  bb::fmtu(log, kAtt, "", "--");
+  const PrescanResult info = scan(log);
+  const MessageInfo* att = info.find("ATT");
+  ASSERT_NE(att, nullptr);
+  EXPECT_DOUBLE_EQ(att->fields[1].scale, 1.0);
+  EXPECT_EQ(att->fields[1].type, ValueType::kInt16);
+}
+
+TEST(Prescan, AStringFieldIsNeverScaled) {
+  constexpr uint8_t kNamed = 16;
+  bb::Bytes log;
+  bb::metaFormats(log);
+  bb::fmt(log, kNamed, 3 + 8 + 16, "NAMD", "QN", "TimeUS,Name");
+  bb::fmtu(log, kNamed, "", "-C");
+  const PrescanResult info = scan(log);
+  const MessageInfo* named = info.find("NAMD");
+  ASSERT_NE(named, nullptr);
+  EXPECT_DOUBLE_EQ(named->fields[1].scale, 1.0);
+  EXPECT_EQ(named->fields[1].type, ValueType::kString);
+}
+
 TEST(Prescan, ImplicitScalesOfLegacyFormats) {
   bb::Bytes log;
   attFormat(log);

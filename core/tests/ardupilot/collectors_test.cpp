@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <optional>
+
 #include "bin_builder.hpp"
 #include "pj_drone_core/ardupilot/collectors/arm_collector.hpp"
 #include "pj_drone_core/ardupilot/collectors/file_collector.hpp"
@@ -86,6 +88,24 @@ void file(bb::Bytes& log, const std::string& name, uint32_t offset, const std::s
   bb::putStr(log, data, 64);
 }
 
+void gps(bb::Bytes& log, uint64_t time_us, uint8_t status, uint32_t ms_of_week, uint16_t week) {
+  bb::header(log, kGps);
+  bb::put<uint64_t>(log, time_us);
+  bb::put<uint8_t>(log, status);
+  bb::put<uint32_t>(log, ms_of_week);
+  bb::put<uint16_t>(log, week);
+}
+
+/// The GPS offset of a log whose only GPS row is at 1 s of boot.
+std::optional<int64_t> gpsOffsetAt(uint32_t ms_of_week, uint16_t week) {
+  bb::Bytes log;
+  defineAll(log);
+  gps(log, 1'000'000, 3, ms_of_week, week);
+  GpsOffsetCollector collector;
+  walk({log.data(), log.size()}, {&collector});
+  return collector.offset();
+}
+
 void att(bb::Bytes& log, uint64_t time_us, int16_t roll) {
   bb::header(log, kAtt);
   bb::put<uint64_t>(log, time_us);
@@ -127,6 +147,21 @@ TEST(Collectors, MessagesSkipEmptyTextAndKeepTheirTime) {
   EXPECT_EQ(messages[0].timestamp_ns, 1'000'000'000);
   EXPECT_DOUBLE_EQ(messages[1].seconds(), 3.0);
   EXPECT_EQ(messages[1].severity, -1);
+}
+
+TEST(Collectors, MessagesReadTheSeverityWhenTheLogHasOne) {
+  bb::Bytes log;
+  bb::fmt(log, kMsg, 3 + 8 + 1 + 64, "MSG", "QBZ", "TimeUS,Severity,Message");
+  bb::header(log, kMsg);
+  bb::put<uint64_t>(log, 2'000'000);
+  bb::put<uint8_t>(log, 3);
+  bb::putStr(log, "Battery failsafe", 64);
+  MessageCollector collector;
+  walkLog(log, {&collector});
+  const std::vector<LogMessage> messages = collector.take();
+  ASSERT_EQ(messages.size(), 1u);
+  EXPECT_EQ(messages[0].severity, 3);
+  EXPECT_EQ(messages[0].message, "Battery failsafe");
 }
 
 TEST(Collectors, MessageTimestampIsInSecondsWithMicroseconds) {
@@ -198,6 +233,69 @@ TEST(Collectors, GpsOffsetUsesTheLeapSecondsOfItsDateAndKeepsTheMilliseconds) {
   walkLog(log, {&gps});
   ASSERT_TRUE(gps.offset().has_value());
   EXPECT_EQ(*gps.offset(), (int64_t{315964800} + 604800 + 1 - 1) * 1'000'000'000 + 500'000'000);
+}
+
+TEST(Collectors, GpsOffsetFollowsTheLeapSecondOfNewYear2017) {
+  // GPS week 1930 + 18 s is 2017-01-01T00:00:00 UTC, the first instant with 18 leap seconds; 16 s is the last second
+  // of 2016 before the leap second, with 17.
+  const std::optional<int64_t> before = gpsOffsetAt(16'000, 1930);
+  const std::optional<int64_t> after = gpsOffsetAt(18'000, 1930);
+  ASSERT_TRUE(before.has_value());
+  ASSERT_TRUE(after.has_value());
+  EXPECT_EQ(*before, (int64_t{1'483'228'799} - 1) * 1'000'000'000);
+  EXPECT_EQ(*after, (int64_t{1'483'228'800} - 1) * 1'000'000'000);
+}
+
+TEST(Collectors, GpsRowsWithAnImpossibleTimeOfWeekOrAClockBehindTheBootAreSkipped) {
+  bb::Bytes log;
+  defineAll(log);
+  gps(log, 1'000'000, 3, 604'800'000, 2200);  // one past the last millisecond of a week
+  gps(log, 2'000'000'000'000'000, 3, 0, 1);   // 2e9 s of boot: GPS time would land before the boot
+  gps(log, 3'000'000, 3, 200'000, 2200);      // the first usable row
+  GpsOffsetCollector collector;
+  walkLog(log, {&collector});
+  ASSERT_TRUE(collector.offset().has_value());
+  // GPS week 2200 + 200 s is 2022-03-06T00:03:20 GPS, 18 leap seconds ahead of UTC; the row is at 3 s of boot.
+  EXPECT_EQ(*collector.offset(), (int64_t{1'646'524'982} - 3) * 1'000'000'000);
+}
+
+TEST(Collectors, ArmWithoutTheOptionalColumnsKeepsTheirDefaults) {
+  bb::Bytes log;
+  bb::fmt(log, kArm, 3 + 8 + 1, "ARM", "QB", "TimeUS,ArmState");
+  bb::header(log, kArm);
+  bb::put<uint64_t>(log, 1'000'000);
+  bb::put<uint8_t>(log, 1);
+  ArmCollector collector;
+  walkLog(log, {&collector});
+  const std::vector<ArmChange> changes = collector.take();
+  ASSERT_EQ(changes.size(), 1u);
+  EXPECT_TRUE(changes[0].armed);
+  EXPECT_EQ(changes[0].checks, 0u);
+  EXPECT_FALSE(changes[0].forced);
+  EXPECT_EQ(changes[0].method, -1);
+}
+
+TEST(Collectors, ArmWithoutATimeColumnIsNotCollected) {
+  bb::Bytes log;
+  bb::fmt(log, kArm, 3 + 1, "ARM", "B", "ArmState");
+  bb::header(log, kArm);
+  bb::put<uint8_t>(log, 1);
+  ArmCollector collector;
+  walkLog(log, {&collector});
+  EXPECT_TRUE(collector.take().empty());
+}
+
+TEST(Collectors, ArmAndModeTimestampsMoveByTheOffsetGivenToTake) {
+  bb::Bytes log;
+  defineAll(log);
+  arm(log, 1'000'000, 1, 0, 0, 0);
+  mode(log, 2'000'000, 3, 1);
+  ArmCollector arms;
+  ModeCollector modes;
+  walkLog(log, {&arms, &modes});
+  constexpr int64_t kOffset = 1'700'000'000'000'000'000;
+  EXPECT_EQ(arms.take(kOffset)[0].timestamp_ns, 1'000'000'000 + kOffset);
+  EXPECT_EQ(modes.take(kOffset, nullptr)[0].timestamp_ns, 2'000'000'000 + kOffset);
 }
 
 TEST(Collectors, EmbeddedFilesAreIndexedAndTheirContentStreamsFromTheLog) {
