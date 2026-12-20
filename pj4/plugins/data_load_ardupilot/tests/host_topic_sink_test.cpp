@@ -82,7 +82,8 @@ bool appendBoundRecord(
   }
   std::map<std::string, Appended> row;
   for (uint64_t i = 0; i < count; i++) {
-    Appended value{values[i].value.type};
+    Appended value;
+    value.type = values[i].value.type;
     switch (values[i].value.type) {
       case PJ_PRIMITIVE_TYPE_STRING:
         value.text.assign(values[i].value.data.as_string.data, values[i].value.data.as_string.size);
