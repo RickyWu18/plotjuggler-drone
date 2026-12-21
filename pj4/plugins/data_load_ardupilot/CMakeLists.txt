@@ -4,7 +4,7 @@ find_package(pugixml REQUIRED)
 find_package(nlohmann_json REQUIRED)
 
 add_library(data_load_ardupilot SHARED ardupilot_source.cpp ardupilot_dialog.cpp ardupilot_markers.cpp ardupilot_log.cpp
-  mode_overrides.cpp log_metadata.cpp host_topic_sink.cpp)
+  mode_overrides.cpp log_metadata.cpp host_topic_sink.cpp arrow_batch.cpp)
 target_compile_options(data_load_ardupilot PRIVATE ${PJ_WARNING_FLAGS})
 target_link_libraries(data_load_ardupilot PRIVATE
   plotjuggler_sdk::plugin_sdk
@@ -26,7 +26,8 @@ pj_embed_file(data_load_ardupilot
 if(PJ_BUILD_TESTS)
   # The marker builder, the metadata reader and the host sink are tested without a running host.
   add_executable(data_load_ardupilot_test tests/ardupilot_markers_test.cpp ardupilot_markers.cpp
-    tests/ardupilot_log_test.cpp ardupilot_log.cpp tests/log_metadata_test.cpp log_metadata.cpp tests/host_topic_sink_test.cpp host_topic_sink.cpp)
+    tests/ardupilot_log_test.cpp ardupilot_log.cpp tests/log_metadata_test.cpp log_metadata.cpp tests/host_topic_sink_test.cpp host_topic_sink.cpp
+    tests/arrow_batch_test.cpp arrow_batch.cpp)
   target_compile_options(data_load_ardupilot_test PRIVATE ${PJ_WARNING_FLAGS})
   target_link_libraries(data_load_ardupilot_test PRIVATE plotjuggler_sdk::plugin_sdk pj_drone::core
     nlohmann_json::nlohmann_json pugixml::pugixml GTest::gtest_main)

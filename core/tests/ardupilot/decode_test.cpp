@@ -42,12 +42,18 @@ class RecordingSink : public TopicSink {
     rows.push_back({topic, timestamp_ns, std::move(row)});
     return rows.size() < fail_after;
   }
+  bool finish() override {
+    rows_at_finish.push_back(rows.size());
+    return finish_result;
+  }
 
   std::deque<std::string> owned_text;  // a deque: growing it keeps the views into it valid
   std::vector<TopicDecl> topics;
   std::vector<size_t> rows_before_topic;  // by topic: the rows appended when it was declared
   std::vector<Row> rows;
+  std::vector<size_t> rows_at_finish;  // rows.size() at each finish() call
   size_t fail_after = static_cast<size_t>(-1);
+  bool finish_result = true;
 };
 
 void imuFormat(bb::Bytes& out) {
@@ -343,6 +349,46 @@ TEST(Decode, ProgressCanCancelAndKeepsWhatWasDelivered) {
   EXPECT_EQ(result.status, Status::kCancelled);
   EXPECT_GT(sink.rows.size(), 0u);
   EXPECT_LT(sink.rows.size(), 1000u);
+}
+
+TEST(Decode, TheSinkIsFinishedOnceAfterTheLastRow) {
+  bb::Bytes log;
+  attFormat(log);
+  for (uint64_t i = 0; i < 10; i++) {
+    attRow(log, i, 0);
+  }
+  RecordingSink sink;
+  const DecodeResult result = run(log, sink);
+  EXPECT_EQ(result.status, Status::kOk);
+  EXPECT_EQ(sink.rows_at_finish, (std::vector<size_t>{10}));
+}
+
+TEST(Decode, TheSinkIsFinishedAfterACancelOrAFailure) {
+  bb::Bytes log;
+  attFormat(log);
+  for (uint64_t i = 0; i < 1000; i++) {
+    attRow(log, i, 0);
+  }
+  DecodeOptions options;
+  size_t calls = 0;
+  options.progress = [&](size_t, size_t) { return ++calls < 3; };
+  RecordingSink cancelled;
+  EXPECT_EQ(run(log, cancelled, options).status, Status::kCancelled);
+  EXPECT_EQ(cancelled.rows_at_finish, (std::vector<size_t>{cancelled.rows.size()}));
+
+  RecordingSink refusing;
+  refusing.fail_after = 3;
+  EXPECT_EQ(run(log, refusing).status, Status::kFailed);
+  EXPECT_EQ(refusing.rows_at_finish, (std::vector<size_t>{3}));
+}
+
+TEST(Decode, ASinkThatCannotFinishFailsTheDecode) {
+  bb::Bytes log;
+  attFormat(log);
+  attRow(log, 1, 0);
+  RecordingSink sink;
+  sink.finish_result = false;
+  EXPECT_EQ(run(log, sink).status, Status::kFailed);
 }
 
 // ---- MODE names and descriptions ----

@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <pj_base/sdk/metadata_document.hpp>
 #include <utility>
-#include <variant>
 
 namespace ardupilot_detail {
 
@@ -68,34 +67,39 @@ PJ::PrimitiveType toPrimitive(ap::ValueType type) {
   return PJ::PrimitiveType::kFloat64;
 }
 
-PJ::sdk::ValueRef toValueRef(const ap::SampleValue& value) {
-  return std::visit([](auto v) -> PJ::sdk::ValueRef { return v; }, value);
-}
-
 }  // namespace
 
 size_t HostTopicSink::declareTopic(const ap::TopicDecl& decl) {
   // A rejected topic or field drops only itself, so the rest of the log still imports.
-  Topic topic;
-  topic.column_count = decl.fields.size();
-  auto handle = host_.ensureTopic(decl.name);
-  if (handle) {
-    topic.handle = *handle;
+  PJ::sdk::TopicHandle handle{};
+  std::vector<PJ::sdk::FieldHandle> fields;
+  std::vector<size_t> columns;
+  std::vector<BatchColumn> batch_columns;
+  if (auto topic = host_.ensureTopic(decl.name)) {
+    handle = *topic;
     for (size_t i = 0; i < decl.fields.size(); ++i) {
-      auto field = host_.ensureField(*handle, decl.fields[i].name, toPrimitive(decl.fields[i].type));
+      const ap::TopicField& decl_field = decl.fields[i];
+      auto field = host_.ensureField(handle, decl_field.name, toPrimitive(decl_field.type));
       if (!field) {
         continue;
       }
-      // A repeated FMT label maps to the same field, and appendBoundRecord rejects a field bound twice.
+      // A repeated FMT label maps to the same field; only its first column feeds it.
       auto same_field = [&](const PJ::sdk::FieldHandle& other) { return other.id == field->id; };
-      if (std::none_of(topic.fields.begin(), topic.fields.end(), same_field)) {
-        topic.columns.push_back(i);
-        topic.fields.push_back(*field);
+      if (std::none_of(fields.begin(), fields.end(), same_field)) {
+        columns.push_back(i);
+        fields.push_back(*field);
+        batch_columns.push_back({decl_field.name, decl_field.type});
       }
     }
-    describe(topic, decl);
   }
-  topics_.push_back(std::move(topic));
+  topics_.push_back(
+      Topic{
+          .handle = handle,
+          .fields = std::move(fields),
+          .columns = std::move(columns),
+          .column_count = decl.fields.size(),
+          .batch = ArrowBatch(std::move(batch_columns), kBatchRows)});
+  describe(topics_.back(), decl);
   return topics_.size() - 1;
 }
 
@@ -131,7 +135,7 @@ bool HostTopicSink::append(size_t topic_id, int64_t timestamp_ns, const ap::Samp
     fail("internal error: unknown topic id");
     return false;
   }
-  const Topic& topic = topics_[topic_id];
+  Topic& topic = topics_[topic_id];
   if (topic.column_count != count) {
     fail("internal error: topic/field mismatch");
     return false;
@@ -139,15 +143,29 @@ bool HostTopicSink::append(size_t topic_id, int64_t timestamp_ns, const ap::Samp
   if (topic.fields.empty()) {
     return true;
   }
-  row_.clear();
-  for (size_t i = 0; i < topic.fields.size(); ++i) {
-    row_.push_back({.field = topic.fields[i], .value = toValueRef(values[topic.columns[i]])});
+  return !topic.batch.addRow(timestamp_ns, values, topic.columns) || flush(topic);
+}
+
+bool HostTopicSink::flush(Topic& topic) {
+  if (topic.batch.empty()) {
+    return true;
   }
-  auto status = host_.appendBoundRecord(
-      topic.handle, PJ::Timestamp{timestamp_ns}, PJ::Span<const PJ::sdk::BoundFieldValue>(row_.data(), row_.size()));
+  auto status = host_.appendArrowStream(topic.handle, topic.batch.takeStream(), ArrowBatch::kTimestampColumn);
   if (!status) {
     fail(status.error());
     return false;
+  }
+  return true;
+}
+
+bool HostTopicSink::finish() {
+  if (!error_.empty()) {
+    return false;
+  }
+  for (Topic& topic : topics_) {
+    if (!flush(topic)) {
+      return false;
+    }
   }
   return true;
 }

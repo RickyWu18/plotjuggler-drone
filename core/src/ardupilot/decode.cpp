@@ -218,6 +218,9 @@ DecodeResult decode(
 
   DecodeResult result;
   result.status = walk(log, all, options.progress).status;
+  if (!sink.finish()) {
+    result.status = Status::kFailed;
+  }
   result.samples = writer.samples();
   result.topics = writer.topicCount();
   result.series = writer.seriesCount();
