@@ -12,7 +12,7 @@
 namespace pj_drone::ardupilot {
 
 struct ArmChange {
-  int64_t timestamp_ns = 0;
+  int64_t time_ns = 0;  // boot clock plus the offset given to take()
   bool armed = false;
   uint32_t checks = 0;
   bool forced = false;

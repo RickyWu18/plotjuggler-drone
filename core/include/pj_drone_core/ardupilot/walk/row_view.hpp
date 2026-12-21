@@ -18,14 +18,15 @@ namespace pj_drone::ardupilot {
 // (see PrescanResult).
 class RowView {
  public:
-  RowView(const MessageLayout& layout, const uint8_t* payload, size_t log_position, std::optional<int64_t> time_ns)
-      : layout_(&layout), payload_(payload), log_position_(log_position), time_ns_(time_ns) {}
+  RowView(const MessageLayout& layout, const uint8_t* payload, size_t log_position, std::optional<int64_t> boot_ns)
+      : layout_(&layout), payload_(payload), log_position_(log_position), boot_ns_(boot_ns) {}
 
   const MessageLayout& layout() const {
     return *layout_;
   }
-  std::optional<int64_t> timeNs() const {
-    return time_ns_;
+  // The log's own clock (TimeUS, since boot), without any offset; nullopt when the message has no TimeUS.
+  std::optional<int64_t> bootNs() const {
+    return boot_ns_;
   }
   size_t logPosition() const {
     return log_position_;
@@ -58,7 +59,7 @@ class RowView {
   const MessageLayout* layout_;
   const uint8_t* payload_;
   size_t log_position_;
-  std::optional<int64_t> time_ns_;
+  std::optional<int64_t> boot_ns_;
 };
 
 }  // namespace pj_drone::ardupilot

@@ -115,12 +115,12 @@ class Walker {
       return Status::kOk;
     }
 
-    std::optional<int64_t> time_ns;
+    std::optional<int64_t> boot_ns;
     if (layout->time_field >= 0) {
       const FieldLayout& field = layout->fields[static_cast<size_t>(layout->time_field)];
-      time_ns = static_cast<int64_t>(detail::readLe<uint64_t>(payload + field.offset) * 1000U);
+      boot_ns = static_cast<int64_t>(detail::readLe<uint64_t>(payload + field.offset) * 1000U);
     }
-    const RowView row(*layout, payload, log_position, time_ns);
+    const RowView row(*layout, payload, log_position, boot_ns);
     for (size_t i = 0; i < subs_list.size();) {
       switch (subs_list[i]->onRow(row)) {
         case Action::kContinue:

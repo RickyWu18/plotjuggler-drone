@@ -263,10 +263,10 @@ TEST(Decode, TheLastTimeIsThatOfTheLastDeliveredRowWithOne) {
   imuRow(log, 7000, 0, 1.f);  // log order, not the largest time
   bb::unit(log, 's', "s");    // a meta row (TimeUS 0) is not delivered: it does not move it
   RecordingSink sink;
-  EXPECT_EQ(run(log, sink).last_time_ns, 7'000'000);
+  EXPECT_EQ(run(log, sink).last_boot_ns, 7'000'000);
 
   RecordingSink empty_sink;
-  EXPECT_FALSE(run({}, empty_sink).last_time_ns.has_value());
+  EXPECT_FALSE(run({}, empty_sink).last_boot_ns.has_value());
 }
 
 TEST(Decode, ARedefinedIdIsFramedByItsFirstDefinitionAsInThePrescan) {

@@ -30,7 +30,7 @@ const ModeOverride* resolveModeOverride(const ModeOverrides& user, const Vehicle
 std::string modeLabel(const ModeOverride* entry, int mode);
 
 struct ModeChange {
-  int64_t timestamp_ns = 0;
+  int64_t time_ns = 0;  // boot clock plus the offset given to take()
   int mode = 0;
   int reason = -1;
   std::string name;

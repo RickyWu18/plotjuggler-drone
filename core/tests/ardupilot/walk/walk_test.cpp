@@ -182,7 +182,7 @@ TEST(FieldBinding, ReadsTheRowsField) {
   EXPECT_EQ(name.read(row), "abc");
   EXPECT_EQ(name.field(row).offset, 10);
   EXPECT_EQ(row.logPosition(), 100u);
-  EXPECT_EQ(row.timeNs(), 1000);
+  EXPECT_EQ(row.bootNs(), 1000);
 }
 
 TEST(FieldBinding, BindAllBindsEveryOne) {
@@ -223,7 +223,7 @@ class Recorder : public Collector {
   }
   Action onRow(const RowView& row) override {
     rows.push_back(row.layout().name);
-    times.push_back(row.timeNs());
+    times.push_back(row.bootNs());
     return rows.size() == 1 ? after_first_ : Action::kContinue;
   }
   void finish(const WalkResult& result) override {

@@ -168,7 +168,7 @@ TEST(Collectors, MessagesSkipEmptyTextAndKeepTheirTime) {
   const std::vector<LogMessage> messages = collector.take();
   ASSERT_EQ(messages.size(), 2u);
   EXPECT_EQ(messages[0].message, "Init");
-  EXPECT_EQ(messages[0].timestamp_ns, 1'000'000'000);
+  EXPECT_EQ(messages[0].time_ns, 1'000'000'000);
   EXPECT_DOUBLE_EQ(messages[1].seconds(), 3.0);
   EXPECT_EQ(messages[1].severity, -1);
 }
@@ -190,8 +190,8 @@ TEST(Collectors, MessagesReadTheSeverityWhenTheLogHasOne) {
 
 TEST(Collectors, MessageTimestampIsInSecondsWithMicroseconds) {
   LogMessage message;
-  message.timestamp_ns = 1'500'000'000;
-  EXPECT_EQ(message.formatTimestamp(), "1.500000");
+  message.time_ns = 1'500'000'000;
+  EXPECT_EQ(message.formatTime(), "1.500000");
 }
 
 TEST(Collectors, ArmChanges) {
@@ -241,8 +241,8 @@ TEST(Collectors, TimestampsMoveByTheOffsetGivenToTake) {
   GpsOffsetCollector gps;
   walkLog(log, {&boot, &utc, &gps});
   ASSERT_TRUE(gps.offset().has_value());
-  EXPECT_EQ(boot.take()[0].timestamp_ns, 1'000'000'000);
-  EXPECT_EQ(utc.take(*gps.offset())[0].timestamp_ns, 1'000'000'000 + *gps.offset());
+  EXPECT_EQ(boot.take()[0].time_ns, 1'000'000'000);
+  EXPECT_EQ(utc.take(*gps.offset())[0].time_ns, 1'000'000'000 + *gps.offset());
 }
 
 TEST(Collectors, GpsOffsetUsesTheLeapSecondsOfItsDateAndKeepsTheMilliseconds) {
@@ -318,8 +318,8 @@ TEST(Collectors, ArmAndModeTimestampsMoveByTheOffsetGivenToTake) {
   ModeCollector modes;
   walkLog(log, {&arms, &modes});
   constexpr int64_t kOffset = 1'700'000'000'000'000'000;
-  EXPECT_EQ(arms.take(kOffset)[0].timestamp_ns, 1'000'000'000 + kOffset);
-  EXPECT_EQ(modes.take(kOffset, nullptr)[0].timestamp_ns, 2'000'000'000 + kOffset);
+  EXPECT_EQ(arms.take(kOffset)[0].time_ns, 1'000'000'000 + kOffset);
+  EXPECT_EQ(modes.take(kOffset, nullptr)[0].time_ns, 2'000'000'000 + kOffset);
 }
 
 TEST(Collectors, EmbeddedFilesAreIndexedAndTheirContentStreamsFromTheLog) {

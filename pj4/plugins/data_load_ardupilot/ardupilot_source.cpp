@@ -101,7 +101,7 @@ class ArdupilotSource : public PJ::FileSourceBase {
     const std::vector<ap::LogMessage> log_messages = messages.take(offset);
     const std::vector<ap::ModeChange> mode_changes = modes.take(offset, decoded.mode_table);
     const std::vector<ap::ArmChange> arm_changes = arm.take(offset);
-    const int64_t log_end_ns = decoded.last_time_ns.value_or(0) + offset;
+    const int64_t log_end_ns = decoded.last_boot_ns.value_or(0) + offset;
     publishDescriptions(info, sink);
     publishMarkers({log_messages, mode_changes, arm_changes, log_end_ns});
     publishLogs(log_messages);

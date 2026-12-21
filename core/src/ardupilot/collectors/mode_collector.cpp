@@ -62,7 +62,7 @@ std::string modeLabel(const ModeOverride* entry, int mode) {
 
 Action ModeCollector::onRow(const RowView& row) {
   ModeChange change;
-  change.timestamp_ns = *row.timeNs();
+  change.time_ns = *row.bootNs();
   change.mode = mode_.read(row);
   if (const std::optional<uint8_t> reason = reason_.read(row)) {
     change.reason = *reason;
@@ -74,7 +74,7 @@ Action ModeCollector::onRow(const RowView& row) {
 std::vector<ModeChange> ModeCollector::take(int64_t time_offset_ns, const ModeOverride* table) {
   std::vector<ModeChange> out = std::exchange(changes_, {});
   for (ModeChange& change : out) {
-    change.timestamp_ns += time_offset_ns;
+    change.time_ns += time_offset_ns;
     change.name = modeLabel(table, change.mode);
   }
   return out;

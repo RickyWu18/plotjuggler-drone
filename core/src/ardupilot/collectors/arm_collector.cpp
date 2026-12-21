@@ -8,7 +8,7 @@ namespace pj_drone::ardupilot {
 
 Action ArmCollector::onRow(const RowView& row) {
   ArmChange change;
-  change.timestamp_ns = *row.timeNs();
+  change.time_ns = *row.bootNs();
   change.armed = state_.read(row) != 0;
   if (const std::optional<int64_t> checks = checks_.read(row)) {
     change.checks = static_cast<uint32_t>(*checks);
@@ -26,7 +26,7 @@ Action ArmCollector::onRow(const RowView& row) {
 std::vector<ArmChange> ArmCollector::take(int64_t time_offset_ns) {
   std::vector<ArmChange> out = std::exchange(changes_, {});
   for (ArmChange& change : out) {
-    change.timestamp_ns += time_offset_ns;
+    change.time_ns += time_offset_ns;
   }
   return out;
 }

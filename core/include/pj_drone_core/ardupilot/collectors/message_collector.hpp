@@ -14,16 +14,16 @@
 namespace pj_drone::ardupilot {
 
 struct LogMessage {
-  int64_t timestamp_ns = 0;
+  int64_t time_ns = 0;  // boot clock plus the offset given to take()
   std::string message;
   int severity = -1;  // MAV_SEVERITY
 
   // The log ticks in microseconds, so truncating to them loses nothing.
   double seconds() const {
-    return static_cast<double>(timestamp_ns / 1000) * 1e-6;
+    return static_cast<double>(time_ns / 1000) * 1e-6;
   }
 
-  std::string formatTimestamp() const;
+  std::string formatTime() const;
 };
 
 class MessageCollector final : public Collector {

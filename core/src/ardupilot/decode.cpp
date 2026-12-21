@@ -78,8 +78,8 @@ class TopicWriter final : public Collector {
   uint64_t samples() const {
     return samples_;
   }
-  std::optional<int64_t> lastTime() const {
-    return last_time_ns_;
+  std::optional<int64_t> lastBootNs() const {
+    return last_boot_ns_;
   }
   int64_t timeOffset() const {
     return gps_offset_ns_;
@@ -95,8 +95,8 @@ class TopicWriter final : public Collector {
   }
 
   Action onRow(const RowView& row) override {
-    if (const std::optional<int64_t> time = row.timeNs()) {
-      last_time_ns_ = *time;
+    if (const std::optional<int64_t> boot = row.bootNs()) {
+      last_boot_ns_ = *boot;
     }
     MessagePlan& plan = plans_[row.layout().id];
     const uint8_t* payload = row.payload().data;
@@ -119,7 +119,7 @@ class TopicWriter final : public Collector {
       values[count++] = std::string_view(plan.mode_labels[payload[plan.mode_offset]]);
     }
     samples_ += count;
-    return sink_.append(*topic, last_time_ns_.value_or(0) + gps_offset_ns_, values.data(), count) ? Action::kContinue
+    return sink_.append(*topic, last_boot_ns_.value_or(0) + gps_offset_ns_, values.data(), count) ? Action::kContinue
                                                                                                   : Action::kFail;
   }
 
@@ -201,7 +201,7 @@ class TopicWriter final : public Collector {
   const bool hash_instance_;
   const ModeOverride* const mode_table_;
   std::array<MessagePlan, 256> plans_;
-  std::optional<int64_t> last_time_ns_;
+  std::optional<int64_t> last_boot_ns_;
   size_t topic_count_ = 0;
   size_t series_count_ = 0;
   uint64_t samples_ = 0;
@@ -221,7 +221,7 @@ DecodeResult decode(
   result.samples = writer.samples();
   result.topics = writer.topicCount();
   result.series = writer.seriesCount();
-  result.last_time_ns = writer.lastTime();
+  result.last_boot_ns = writer.lastBootNs();
   result.time_offset_ns = writer.timeOffset();
   result.mode_table = writer.modeTable();
   return result;

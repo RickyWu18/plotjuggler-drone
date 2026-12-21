@@ -29,8 +29,9 @@ struct DecodeResult {
   uint64_t samples = 0;
   size_t topics = 0;
   size_t series = 0;
-  std::optional<int64_t> last_time_ns;  // boot clock
-  // Pass to the collectors' take() so their rows share the samples' clock.
+  std::optional<int64_t> last_boot_ns;
+  // A sample's timestamp_ns is its boot_ns + time_offset_ns. Pass it to the collectors' take() so their rows share
+  // the samples' clock.
   int64_t time_offset_ns = 0;
   // Points into DecodeOptions::mode_overrides or the built-in tables.
   const ModeOverride* mode_table = nullptr;

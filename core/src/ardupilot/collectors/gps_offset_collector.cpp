@@ -67,7 +67,7 @@ Action GpsOffsetCollector::onRow(const RowView& row) {
   if (status < kGpsFixed3D || week == 0 || ms >= kMsPerWeek) {
     return Action::kContinue;
   }
-  const int64_t offset = gpsToUnixNs(week, ms) - *row.timeNs();
+  const int64_t offset = gpsToUnixNs(week, ms) - *row.bootNs();
   if (offset <= 0) {
     return Action::kContinue;
   }
