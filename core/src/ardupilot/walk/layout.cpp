@@ -10,8 +10,6 @@ namespace pj_drone::ardupilot {
 
 namespace {
 
-constexpr size_t kMaxFields = 16;  // the format string of a FMT row holds at most 16 characters
-
 std::vector<std::string> splitLabels(const char* buf, size_t len) {
   std::vector<std::string> result;
   std::string token;
@@ -62,7 +60,7 @@ std::optional<MessageLayout> layoutFromFmt(const uint8_t* fmt_payload) {
   const std::vector<std::string> labels = splitLabels(reinterpret_cast<const char*>(fmt_payload + 22), 64);
 
   uint16_t offset = 0;
-  for (size_t i = 0; i < kMaxFields && format[i] != '\0'; i++) {
+  for (size_t i = 0; i < kMaxFmtFields && format[i] != '\0'; i++) {
     FieldLayout field;
     field.format = formatInfo(format[i]);
     if (field.format == nullptr) {

@@ -3,6 +3,7 @@
 #include "pj_drone_core/ardupilot/decode.hpp"
 
 #include <array>
+#include <cassert>
 #include <limits>
 #include <optional>
 #include <string>
@@ -19,7 +20,6 @@ namespace pj_drone::ardupilot {
 namespace {
 
 constexpr size_t kNoTopic = std::numeric_limits<size_t>::max();
-constexpr size_t kMaxFields = 16;
 
 bool isLogMetadata(std::string_view message_name) {
   return message_name == "UNIT" || message_name == "MULT" || message_name == "FMTU" || message_name == "FILE";
@@ -110,7 +110,7 @@ class TopicWriter final : public Collector {
     if (*topic == kNoTopic) {
       *topic = declare(plan, instance);
     }
-    std::array<SampleValue, kMaxFields + 1> values;  // +1 for "ModeName"
+    std::array<SampleValue, kMaxFmtFields + 1> values;  // +1 for "ModeName"
     size_t count = plan.ops.size();
     for (size_t i = 0; i < count; i++) {
       values[i] = plan.ops[i].read(payload);
@@ -177,6 +177,8 @@ class TopicWriter final : public Collector {
         decl.fields.push_back({"ModeName", ValueType::kString, {}, {}});
       }
     }
+
+    assert(plan.ops.size() + (plan.mode_offset >= 0 ? 1 : 0) <= kMaxFmtFields + 1);  // fits onRow's value buffer
 
     if (message.instance_field >= 0) {
       plan.instance_offset = layout.fields[static_cast<size_t>(message.instance_field)].offset;

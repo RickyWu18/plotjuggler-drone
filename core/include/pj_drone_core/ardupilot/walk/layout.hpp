@@ -36,6 +36,9 @@ struct MessageLayout {
 // type(1) length(1) name(4) format(16) labels(64)
 constexpr size_t kFmtPayloadLen = 86;
 
+// The format string of a FMT row holds at most 16 characters, so no message has more fields (or FMTU columns).
+constexpr size_t kMaxFmtFields = 16;
+
 // nullopt on an unknown format character: the offsets of the fields after it would be unknown.
 std::optional<MessageLayout> layoutFromFmt(const uint8_t* fmt_payload);
 

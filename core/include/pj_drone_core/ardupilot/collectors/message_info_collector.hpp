@@ -40,8 +40,7 @@ class MessageInfoCollector final : public Collector {
   MessageInfo info(const MessageLayout& layout) const;
 
  private:
-  static constexpr size_t kFmtuColumns = 16;
-  using FmtuIds = std::array<char, kFmtuColumns>;
+  using FmtuIds = std::array<char, kMaxFmtFields>;
   struct Ids {
     FmtuIds units;
     FmtuIds mults;

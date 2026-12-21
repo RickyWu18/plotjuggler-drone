@@ -36,7 +36,7 @@ MessageInfoCollector::FmtuIds MessageInfoCollector::idsOf(std::string_view text)
 }
 
 void MessageInfoCollector::merge(Ids& into, const Ids& from) {
-  for (size_t i = 0; i < kFmtuColumns; i++) {
+  for (size_t i = 0; i < kMaxFmtFields; i++) {
     if (from.units[i] != '\0') {
       into.units[i] = from.units[i];
     }
@@ -124,8 +124,8 @@ MessageInfo MessageInfoCollector::info(const MessageLayout& layout) const {
   message.fields.reserve(layout.fields.size());
   for (size_t i = 0; i < layout.fields.size(); i++) {
     const FieldLayout& field = layout.fields[i];
-    const char unit_id = i < kFmtuColumns ? ids.units[i] : kNoId;
-    const char mult_id = i < kFmtuColumns ? ids.mults[i] : kNoId;
+    const char unit_id = i < kMaxFmtFields ? ids.units[i] : kNoId;
+    const char mult_id = i < kMaxFmtFields ? ids.mults[i] : kNoId;
     message.fields.push_back(fieldInfo(*field.format, unit_id, mult_id));
     if (message.instance_field < 0 && isInstanceColumn(field, unit_id)) {
       message.instance_field = static_cast<int>(i);
