@@ -6,11 +6,12 @@ usage: gen_mode_tables.py <ardupilotmega.xml> <output.inc>
 
 Reads the COPTER_MODE, PLANE_MODE, ROVER_MODE, SUB_MODE and TRACKER_MODE enums (the name of an entry is its
 <description> text, else the enum name without its prefix) and writes one `ModeOverride` initializer per enum, to be
-#included inside the `ModeOverrides` list of core/src/ardupilot/vehicle.cpp (builtinModeOverrides). The output is only
-rewritten when its content changes, so an unchanged table does not rebuild.
+#included inside the `ModeOverrides` list of core/src/ardupilot/collectors/mode_collector.cpp (builtinModeOverrides).
+The output is only rewritten when its content changes, so an unchanged table does not rebuild.
 
-The naming rule is the one of parseMavlinkModeXml (core/src/ardupilot/mode_xml.cpp), which reads the same file format
-at run time when pugixml is available; core/tests/mode_xml_test.cpp checks that the two agree on the real dialect file.
+The naming rule is the one of parseModeFile (core/src/ardupilot/tools/mode_tools.cpp), which reads the same file format
+at run time when pugixml is available; core/tests/ardupilot/tools/mode_tools_test.cpp checks that the two agree on the
+real dialect file.
 """
 
 import sys

@@ -11,7 +11,10 @@
 #include "ardupilot_info_ui.hpp"   // generated
 #include "ardupilot_manifest.hpp"  // generated
 #include "mode_overrides.hpp"
-#include "pj_drone_core/ardupilot/log_tools.hpp"
+#include "pj_drone_core/ardupilot/collectors/file_collector.hpp"
+#include "pj_drone_core/ardupilot/collectors/vehicle_collector.hpp"
+#include "pj_drone_core/ardupilot/tools/parameter_tools.hpp"
+#include "pj_drone_core/ardupilot/walk/walk.hpp"
 #include "pj_drone_core/io/mapped_file.hpp"
 
 namespace ardupilot_detail {
@@ -79,7 +82,7 @@ std::string ArdupilotDialog::widget_data() {
   std::vector<std::vector<std::string>> msg_rows;
   msg_rows.reserve(messages_.size());
   for (const auto& m : messages_) {
-    msg_rows.push_back({ap::formatMessageTimestamp(m.seconds()), m.message});
+    msg_rows.push_back({m.formatTime(), m.message});
   }
   wd.setTableHeaders("tableMsgs", {"Timestamp (s)", "Message"});
   wd.setTableRows("tableMsgs", msg_rows);
@@ -195,7 +198,7 @@ bool ArdupilotDialog::onFileSelected(std::string_view name, std::string_view pat
     fs_path = pathFromUtf8(out_path);
   }
   // Only the rows currently shown (search filter applied) are exported.
-  if (ap::writeTextFile(fs_path, ap::buildParamFileText(visible_params_))) {
+  if (ap::writeParamFile(fs_path, visible_params_)) {
     status_ = "Exported " + std::to_string(visible_params_.size()) + " parameter(s) to:\n" + out_path;
   } else {
     status_ = "Export Failed: could not open file for writing:\n" + out_path;
@@ -351,7 +354,7 @@ std::string ArdupilotDialog::logMetadataText() const {
   if (!log_metadata_error_.empty()) {
     return "Not used (" + log_metadata_error_ + "), built-in descriptions only";
   }
-  // The same choice the import makes (see ParserOptions::log_metadata), for the log scanned so far.
+  // Must match the choice the import will make.
   const ap::LogMetadata* used = ap::chooseLogMetadata(userLogMetadata(), vehicle_);
   if (used != nullptr && used == userLogMetadata()) {
     return std::to_string(used->messages.size()) + " message(s) loaded" + commit(*used);
@@ -365,7 +368,7 @@ std::string ArdupilotDialog::logMetadataText() const {
 }
 
 void ArdupilotDialog::refilterParameters() {
-  visible_params_ = ap::filterParameters(params_, ap::ParamFilter(filter_text_));
+  visible_params_ = ap::filterParameters(params_, filter_text_);
 }
 
 void ArdupilotDialog::scanFile() {
@@ -391,12 +394,16 @@ void ArdupilotDialog::scanFile() {
     return;
   }
 
-  // Metadata only: no sink, so numeric samples are not decoded.
-  ap::Parser parser(file.data(), file.size());
-  params_ = parser.parameters();
-  files_ = parser.embeddedFiles();
-  messages_ = parser.logMessages();
-  vehicle_ = parser.vehicle().type;
+  // A plain walk, not a decode: the tabs need no samples.
+  ap::ParameterCollector params;
+  ap::FileCollector files;
+  ap::MessageCollector messages;
+  ap::VehicleCollector vehicle;
+  ap::walk({file.data(), file.size()}, {&params, &files, &messages, &vehicle});
+  params_ = params.take();
+  files_ = files.take();
+  messages_ = messages.take();
+  vehicle_ = vehicle.info().type;
   refilterParameters();
 }
 

@@ -27,7 +27,7 @@ PJ::sdk::Log::Level logLevelOf(int mav_severity) {
 
 PJ::sdk::Log toLog(const pj_drone::ardupilot::LogMessage& message) {
   PJ::sdk::Log log;
-  log.timestamp_ns = message.timestamp_ns;
+  log.timestamp_ns = message.time_ns;
   log.level = logLevelOf(message.severity);
   log.message = message.message;
   return log;

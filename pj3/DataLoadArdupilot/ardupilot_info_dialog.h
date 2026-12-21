@@ -8,8 +8,9 @@
 #include <QString>
 #include <vector>
 
-#include "pj_drone_core/ardupilot/log_tools.hpp"
-#include "pj_drone_core/ardupilot/parser.hpp"
+#include "pj_drone_core/ardupilot/collectors/message_collector.hpp"
+#include "pj_drone_core/ardupilot/collectors/parameter_collector.hpp"
+#include "pj_drone_core/ardupilot/tools/embedded_file_tools.hpp"
 
 namespace Ui {
 class ArdupilotInfoDialog;

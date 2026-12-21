@@ -5,7 +5,7 @@ set(SRC
     ardupilot_info_dialog.h     ardupilot_info_dialog.cpp
     ardupilot_info_dialog.ui
     qt_path.h
-    plot_map_sink.h)
+    plot_map_topic_sink.h)
 
 add_library(DataLoadArdupilot SHARED ${SRC})
 

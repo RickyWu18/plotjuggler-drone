@@ -9,9 +9,11 @@
 #include <vector>
 
 #include "log_metadata.hpp"
-#include "pj_drone_core/ardupilot/log_tools.hpp"
-#include "pj_drone_core/ardupilot/parser.hpp"
-#include "pj_drone_core/ardupilot/vehicle.hpp"
+#include "pj_drone_core/ardupilot/collectors/message_collector.hpp"
+#include "pj_drone_core/ardupilot/collectors/mode_collector.hpp"
+#include "pj_drone_core/ardupilot/collectors/parameter_collector.hpp"
+#include "pj_drone_core/ardupilot/collectors/vehicle_collector.hpp"
+#include "pj_drone_core/ardupilot/tools/embedded_file_tools.hpp"
 
 namespace ardupilot_detail {
 

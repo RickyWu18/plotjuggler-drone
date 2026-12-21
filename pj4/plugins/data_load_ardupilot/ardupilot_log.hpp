@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-#include "pj_drone_core/ardupilot/parser.hpp"
+#include "pj_drone_core/ardupilot/collectors/message_collector.hpp"
 
 namespace ardupilot_detail {
 

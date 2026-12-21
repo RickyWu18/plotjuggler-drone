@@ -49,7 +49,7 @@ PlotMarker makeRegion(
   return marker;
 }
 
-/// Adds `key = value` to the marker's metadata, unless the log had no such field (the parser reports that as < 0).
+// Collectors report a field the log lacks as < 0.
 void addIfPresent(PlotMarker& marker, const char* key, int value) {
   if (value >= 0) {
     marker.metadata.push_back({key, std::to_string(value)});
@@ -75,10 +75,9 @@ MarkerSeries messageSeries(const std::vector<ap::LogMessage>& messages) {
   MarkerSeries out{"message", {}};
   for (const ap::LogMessage& message : messages) {
     // The log may give no level: then the message is a plain label.
-    PlotMarker marker =
-        message.severity < 0
-            ? makeLabel(message.timestamp_ns, "log_message", message.message)
-            : makeEvent(message.timestamp_ns, "log_message", message.message, severityOf(message.severity));
+    PlotMarker marker = message.severity < 0
+                            ? makeLabel(message.time_ns, "log_message", message.message)
+                            : makeEvent(message.time_ns, "log_message", message.message, severityOf(message.severity));
     addIfPresent(marker, "severity", message.severity);
     out.markers.markers.push_back(std::move(marker));
   }
@@ -98,9 +97,8 @@ PJ::sdk::ColorRGBA modeColor(int mode) {
 MarkerSeries modeSeries(const std::vector<ap::ModeChange>& changes, int64_t log_end_ns) {
   MarkerSeries out{"mode", {}};
   for (size_t i = 0; i < changes.size(); ++i) {
-    const int64_t end_ns = i + 1 < changes.size() ? changes[i + 1].timestamp_ns : log_end_ns;
-    PlotMarker marker =
-        makeRegion(changes[i].timestamp_ns, end_ns, "flight_mode", changes[i].name, MarkerSeverity::kInfo);
+    const int64_t end_ns = i + 1 < changes.size() ? changes[i + 1].time_ns : log_end_ns;
+    PlotMarker marker = makeRegion(changes[i].time_ns, end_ns, "flight_mode", changes[i].name, MarkerSeverity::kInfo);
     marker.color = modeColor(changes[i].mode);
     addIfPresent(marker, "mode", changes[i].mode);
     addIfPresent(marker, "reason", changes[i].reason);
@@ -115,7 +113,7 @@ std::pair<MarkerSeries, MarkerSeries> armingSeries(const std::vector<ap::ArmChan
   auto& [events, regions] = out;
   const ap::ArmChange* armed_since = nullptr;
   const auto close_region = [&](int64_t end_ns) {
-    PlotMarker marker = makeRegion(armed_since->timestamp_ns, end_ns, "arm_region", "ARMED", MarkerSeverity::kError);
+    PlotMarker marker = makeRegion(armed_since->time_ns, end_ns, "arm_region", "ARMED", MarkerSeverity::kError);
     addIfPresent(marker, "arm_method", armed_since->method);
     regions.markers.markers.push_back(std::move(marker));
     armed_since = nullptr;
@@ -127,7 +125,7 @@ std::pair<MarkerSeries, MarkerSeries> armingSeries(const std::vector<ap::ArmChan
       continue;  // a repeated row of the state the vehicle is already in
     }
     PlotMarker event = makeEvent(
-        change.timestamp_ns, "arm_event", change.armed ? "ARM" : "DISARM",
+        change.time_ns, "arm_event", change.armed ? "ARM" : "DISARM",
         change.forced ? MarkerSeverity::kWarning : MarkerSeverity::kInfo);
     addIfPresent(event, "method", change.method);
     event.metadata.push_back({"checks", std::to_string(change.checks)});
@@ -137,7 +135,7 @@ std::pair<MarkerSeries, MarkerSeries> armingSeries(const std::vector<ap::ArmChan
     if (change.armed) {
       armed_since = &change;
     } else {
-      close_region(change.timestamp_ns);
+      close_region(change.time_ns);
     }
   }
   if (armed_since != nullptr) {

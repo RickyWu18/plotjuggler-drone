@@ -21,8 +21,9 @@ https://github.com/PlotJuggler/pj-official-plugins.
 ## Shared code
 
 `../core/` (`pj_drone::core`, pure C++20, no Qt / SDK) holds what both PJ3 and PJ4 plugins can share: the ArduPilot
-BIN parser (`SampleSink` interface), parameter/file export helpers and a memory-mapped file. Plugins link it; keep SDK
-types out of it. Its tests (`pj_drone_core_test`) run with `./test.sh`.
+BIN reader (`pj_drone::ardupilot`: prescan / decode into a `TopicSink`, collectors, parameter / file / mode tools; see
+`../docs/ardupilot/decoding_steps.md`) and a memory-mapped file. Plugins link it; keep SDK types out of it.
+Its tests (`pj_drone_core_test`) run with `./test.sh`.
 
 ## Package
 

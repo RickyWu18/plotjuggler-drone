@@ -27,7 +27,7 @@ const MarkerSeries* find(const std::vector<MarkerSeries>& all, const std::string
 
 ap::ArmChange arm(int64_t t, bool armed, bool forced = false, int method = 2) {
   ap::ArmChange change;
-  change.timestamp_ns = t;
+  change.time_ns = t;
   change.armed = armed;
   change.forced = forced;
   change.method = method;
