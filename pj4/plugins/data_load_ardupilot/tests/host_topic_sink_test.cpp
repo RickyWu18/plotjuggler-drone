@@ -16,10 +16,10 @@
 namespace {
 
 namespace ap = pj_drone::ardupilot;
+using ardupilot_detail::ArrowBatch;
 using ardupilot_detail::HostTopicSink;
 
 struct Appended {
-  PJ_primitive_type_t type;
   double number = 0.0;
   std::string text;
 };
@@ -32,10 +32,12 @@ struct FakeHost {
   std::map<std::string, std::string> topic_metadata;
   std::map<std::string, std::string> field_metadata;
   std::map<uint32_t, std::string> field_names;
-  std::vector<std::pair<int64_t, std::map<std::string, Appended>>> rows;
-  int refuse_after = -1;  // -1 = never
+  std::vector<std::pair<int64_t, std::map<std::string, Appended>>> rows;  // every stream's rows, in the order received
+  int refuse_after = -1;                                                  // -1 = never
   int accepted = 0;
-  bool refuse_rows = false;
+  bool refuse_stream = false;
+  int streams = 0;
+  std::string stream_timestamp_column;
 
   bool refuse() {
     return refuse_after >= 0 && accepted++ >= refuse_after;
@@ -72,40 +74,71 @@ bool ensureField(
   return true;
 }
 
-bool appendBoundRecord(
-    void* ctx, PJ_topic_handle_t, int64_t timestamp, const PJ_bound_field_value_t* values, uint64_t count,
+double numberAt(const ArrowArray* column, const char* format, int64_t row) {
+  const void* data = column->buffers[1];
+  switch (format[0]) {
+    case 'c':
+      return static_cast<const int8_t*>(data)[row];
+    case 'C':
+      return static_cast<const uint8_t*>(data)[row];
+    case 's':
+      return static_cast<const int16_t*>(data)[row];
+    case 'S':
+      return static_cast<const uint16_t*>(data)[row];
+    case 'i':
+      return static_cast<const int32_t*>(data)[row];
+    case 'I':
+      return static_cast<const uint32_t*>(data)[row];
+    case 'l':
+      return static_cast<double>(static_cast<const int64_t*>(data)[row]);
+    case 'L':
+      return static_cast<double>(static_cast<const uint64_t*>(data)[row]);
+    case 'f':
+      return static_cast<const float*>(data)[row];
+    default:
+      return static_cast<const double*>(data)[row];
+  }
+}
+
+// Like a host: reads every batch into rows keyed "topic/column", first column as time, and releases the stream.
+bool appendArrowStream(
+    void* ctx, PJ_topic_handle_t topic, ArrowArrayStream* stream, PJ_string_view_t timestamp_column,
     PJ_error_t* error) noexcept {
   FakeHost& h = host(ctx);
-  if (h.refuse_rows) {
-    setError(error, "disk full");
+  if (h.refuse_stream) {
+    setError(error, "stream refused");
     return false;
   }
-  std::map<std::string, Appended> row;
-  for (uint64_t i = 0; i < count; i++) {
-    Appended value;
-    value.type = values[i].value.type;
-    switch (values[i].value.type) {
-      case PJ_PRIMITIVE_TYPE_STRING:
-        value.text.assign(values[i].value.data.as_string.data, values[i].value.data.as_string.size);
-        break;
-      case PJ_PRIMITIVE_TYPE_FLOAT64:
-        value.number = values[i].value.data.as_float64;
-        break;
-      case PJ_PRIMITIVE_TYPE_FLOAT32:
-        value.number = static_cast<double>(values[i].value.data.as_float32);
-        break;
-      case PJ_PRIMITIVE_TYPE_UINT64:
-        value.number = static_cast<double>(values[i].value.data.as_uint64);
-        break;
-      case PJ_PRIMITIVE_TYPE_UINT8:
-        value.number = values[i].value.data.as_uint8;
-        break;
-      default:
-        break;
-    }
-    row[h.field_names[values[i].field.id]] = value;
+  ++h.streams;
+  h.stream_timestamp_column.assign(timestamp_column.data, timestamp_column.size);
+  PJ::sdk::ArrowSchemaHolder schema;
+  if (stream->get_schema(stream, schema.out()) != 0) {
+    setError(error, "unreadable schema");
+    return false;
   }
-  h.rows.emplace_back(timestamp, std::move(row));
+  PJ::sdk::ArrowArrayHolder array;
+  while (stream->get_next(stream, array.out()) == 0 && array.valid()) {
+    const ArrowArray* root = array.get();
+    for (int64_t row = 0; row < root->length; ++row) {
+      std::map<std::string, Appended> values;
+      for (int64_t c = 1; c < schema.get()->n_children; ++c) {
+        const ArrowSchema* field = schema.get()->children[c];
+        const ArrowArray* column = root->children[c];
+        Appended value;
+        if (field->format[0] == 'u') {
+          const auto* offsets = static_cast<const int32_t*>(column->buffers[1]);
+          value.text.assign(
+              static_cast<const char*>(column->buffers[2]) + offsets[row],
+              static_cast<size_t>(offsets[row + 1] - offsets[row]));
+        } else {
+          value.number = numberAt(column, field->format, row);
+        }
+        values[h.topic_names[topic.id] + "/" + field->name] = value;
+      }
+      h.rows.emplace_back(static_cast<const int64_t*>(root->children[0]->buffers[1])[row], std::move(values));
+    }
+  }
+  stream->release(stream);
   return true;
 }
 
@@ -138,6 +171,21 @@ ap::TopicDecl attTopic() {
   return topic;
 }
 
+ap::TopicDecl doubleTopic(const char* name) {
+  ap::TopicDecl topic;
+  topic.name = name;
+  topic.fields = {{"V", ap::ValueType::kFloat64, "", ""}};
+  return topic;
+}
+
+std::vector<int64_t> timestamps(const FakeHost& host) {
+  std::vector<int64_t> out;
+  for (const auto& row : host.rows) {
+    out.push_back(row.first);
+  }
+  return out;
+}
+
 class HostTopicSinkTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -145,7 +193,7 @@ class HostTopicSinkTest : public ::testing::Test {
     vtable_.struct_size = sizeof(vtable_);
     vtable_.ensure_topic = ensureTopic;
     vtable_.ensure_field = ensureField;
-    vtable_.append_bound_record = appendBoundRecord;
+    vtable_.append_arrow_stream = appendArrowStream;
     vtable_.set_topic_metadata = setTopicMetadata;
     vtable_.set_field_metadata = setFieldMetadata;
     view_ = PJ::sdk::SourceWriteHostView(PJ_source_write_host_t{&fake_, &vtable_});
@@ -246,6 +294,7 @@ TEST_F(HostTopicSinkTest, RowsGoToTheirTopicByColumn) {
   const std::vector<ap::SampleValue> values = {1.5f, 2.5f};
 
   EXPECT_TRUE(sink.append(att, 1234, values.data(), values.size()));
+  EXPECT_TRUE(sink.finish());
 
   ASSERT_EQ(fake_.rows.size(), 1U);
   EXPECT_EQ(fake_.rows[0].first, 1234);
@@ -262,19 +311,26 @@ TEST_F(HostTopicSinkTest, AStringValueIsDelivered) {
   const std::vector<ap::SampleValue> values = {uint8_t{3}, std::string_view("AUTO")};
 
   EXPECT_TRUE(sink.append(mode, 1, values.data(), values.size()));
+  EXPECT_TRUE(sink.finish());
 
+  EXPECT_DOUBLE_EQ(fake_.rows.at(0).second.at("MODE/Mode").number, 3.0);
   EXPECT_EQ(fake_.rows.at(0).second.at("MODE/ModeName").text, "AUTO");
 }
 
-TEST_F(HostTopicSinkTest, TheHostRefusingARowStopsTheDecode) {
+TEST_F(HostTopicSinkTest, AFieldTheHostMergedTakesItsFirstColumn) {
   HostTopicSink sink(view_);
-  const size_t att = sink.declareTopic(attTopic());
+  ap::TopicDecl topic;
+  topic.name = "XKF";
+  topic.fields = {{"V", ap::ValueType::kFloat32, "", ""}, {"V", ap::ValueType::kFloat32, "", ""}};
+  const size_t xkf = sink.declareTopic(topic);
   const std::vector<ap::SampleValue> values = {1.f, 2.f};
-  fake_.refuse_rows = true;
 
-  EXPECT_FALSE(sink.append(att, 1, values.data(), values.size()));
-  EXPECT_EQ(sink.error(), "disk full");
-  EXPECT_FALSE(sink.append(att, 2, values.data(), values.size())) << "after a refusal nothing more is sent";
+  EXPECT_TRUE(sink.append(xkf, 1, values.data(), values.size()));
+  EXPECT_TRUE(sink.finish());
+
+  ASSERT_EQ(fake_.rows.size(), 1U);
+  EXPECT_EQ(fake_.rows[0].second.size(), 1U) << "one column for the merged field";
+  EXPECT_DOUBLE_EQ(fake_.rows[0].second.at("XKF/V").number, 1.0);
 }
 
 TEST_F(HostTopicSinkTest, AMismatchedColumnCountIsAnInternalError) {
@@ -284,6 +340,92 @@ TEST_F(HostTopicSinkTest, AMismatchedColumnCountIsAnInternalError) {
 
   EXPECT_FALSE(sink.append(att, 1, values.data(), values.size()));
   EXPECT_NE(sink.error().find("mismatch"), std::string::npos);
+}
+
+TEST_F(HostTopicSinkTest, RowsAreBufferedUntilFinish) {
+  HostTopicSink sink(view_);
+  const size_t att = sink.declareTopic(attTopic());
+  for (int64_t i = 0; i < 3; ++i) {
+    const std::vector<ap::SampleValue> values = {static_cast<float>(i), 0.f};
+    ASSERT_TRUE(sink.append(att, 100 + i, values.data(), values.size()));
+  }
+  EXPECT_EQ(fake_.streams, 0);
+  EXPECT_TRUE(fake_.rows.empty());
+
+  EXPECT_TRUE(sink.finish());
+  EXPECT_EQ(fake_.streams, 1);
+  EXPECT_EQ(fake_.stream_timestamp_column, ArrowBatch::kTimestampColumn);
+  EXPECT_EQ(timestamps(fake_), (std::vector<int64_t>{100, 101, 102}));
+}
+
+TEST_F(HostTopicSinkTest, AFullBatchIsSentWithoutWaitingForFinish) {
+  HostTopicSink sink(view_);
+  const size_t topic = sink.declareTopic(doubleTopic("A"));
+  const std::vector<ap::SampleValue> value = {1.0};
+
+  for (size_t i = 0; i + 1 < HostTopicSink::kBatchRows; ++i) {
+    ASSERT_TRUE(sink.append(topic, static_cast<int64_t>(i), value.data(), value.size()));
+  }
+  EXPECT_EQ(fake_.streams, 0);
+  ASSERT_TRUE(sink.append(topic, static_cast<int64_t>(HostTopicSink::kBatchRows - 1), value.data(), value.size()));
+  EXPECT_EQ(fake_.streams, 1);
+  EXPECT_EQ(fake_.rows.size(), HostTopicSink::kBatchRows);
+
+  ASSERT_TRUE(sink.append(topic, 99999, value.data(), value.size()));
+  EXPECT_TRUE(sink.finish());
+  EXPECT_EQ(fake_.streams, 2);
+  EXPECT_EQ(fake_.rows.back().first, 99999);
+}
+
+TEST_F(HostTopicSinkTest, TopicsAreBatchedIndependentlyAndKeepTheirOrder) {
+  HostTopicSink sink(view_);
+  const size_t a = sink.declareTopic(doubleTopic("A"));
+  const size_t b = sink.declareTopic(doubleTopic("B"));
+  const std::vector<ap::SampleValue> one = {1.0};
+  const std::vector<ap::SampleValue> two = {2.0};
+
+  ASSERT_TRUE(sink.append(a, 10, one.data(), 1));
+  ASSERT_TRUE(sink.append(b, 11, two.data(), 1));
+  ASSERT_TRUE(sink.append(a, 12, one.data(), 1));
+  EXPECT_TRUE(sink.finish());
+
+  EXPECT_EQ(fake_.streams, 2) << "one batch per topic";
+  ASSERT_EQ(timestamps(fake_), (std::vector<int64_t>{10, 12, 11}));
+  EXPECT_DOUBLE_EQ(fake_.rows[1].second.at("A/V").number, 1.0);
+  EXPECT_DOUBLE_EQ(fake_.rows[2].second.at("B/V").number, 2.0);
+}
+
+TEST_F(HostTopicSinkTest, FinishWithNothingBufferedSendsNothing) {
+  HostTopicSink sink(view_);
+  sink.declareTopic(attTopic());
+  EXPECT_TRUE(sink.finish());
+  EXPECT_EQ(fake_.streams, 0);
+}
+
+TEST_F(HostTopicSinkTest, TheHostRefusingABatchStopsTheDecode) {
+  HostTopicSink sink(view_);
+  const size_t topic = sink.declareTopic(doubleTopic("A"));
+  const std::vector<ap::SampleValue> value = {1.0};
+  fake_.refuse_stream = true;
+
+  for (size_t i = 0; i + 1 < HostTopicSink::kBatchRows; ++i) {
+    ASSERT_TRUE(sink.append(topic, static_cast<int64_t>(i), value.data(), value.size())) << "buffered, not sent yet";
+  }
+  EXPECT_FALSE(sink.append(topic, 0, value.data(), value.size()));
+  EXPECT_EQ(sink.error(), "stream refused");
+  EXPECT_FALSE(sink.append(topic, 1, value.data(), value.size())) << "after a refusal nothing more is sent";
+  EXPECT_FALSE(sink.finish());
+}
+
+TEST_F(HostTopicSinkTest, ARefusalAtFinishIsReported) {
+  HostTopicSink sink(view_);
+  const size_t topic = sink.declareTopic(doubleTopic("A"));
+  const std::vector<ap::SampleValue> value = {1.0};
+  ASSERT_TRUE(sink.append(topic, 1, value.data(), value.size()));
+  fake_.refuse_stream = true;
+
+  EXPECT_FALSE(sink.finish());
+  EXPECT_EQ(sink.error(), "stream refused");
 }
 
 }  // namespace

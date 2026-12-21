@@ -5,6 +5,7 @@
 ### Changed
 - The BIN reader in the shared core was rewritten: a quick first pass finds units, instances, the GPS time and the
   vehicle, then a single pass imports the samples and gathers the markers.
+- Samples are sent to PlotJuggler in batches of 4096 rows instead of one call per sample, which makes imports faster.
 
 ## [1.3.1] - 2026-12-15
 
