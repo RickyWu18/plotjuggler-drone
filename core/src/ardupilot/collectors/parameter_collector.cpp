@@ -11,7 +11,7 @@ Action ParameterCollector::onRow(const RowView& row) {
   if (name.empty()) {
     return Action::kContinue;
   }
-  const double value = value_.read(row).value_or(0.0f);
+  const double value = value_.read(row);
   const auto known = index_.find(std::string(name));
   if (known != index_.end()) {
     parameters_[known->second].value = value;

@@ -29,10 +29,10 @@ class ArmCollector final : public Collector {
   std::vector<ArmChange> take(int64_t time_offset_ns = 0);
 
  private:
-  FieldBinding<double> state_{"ARM.ArmState"};
-  FieldBinding<std::optional<double>> checks_{"ARM.ArmChecks"};
-  FieldBinding<std::optional<double>> forced_{"ARM.Forced"};
-  FieldBinding<std::optional<double>> method_{"ARM.Method"};
+  FieldBinding<int64_t> state_{"ARM.ArmState"};
+  FieldBinding<std::optional<int64_t>> checks_{"ARM.ArmChecks"};
+  FieldBinding<std::optional<int64_t>> forced_{"ARM.Forced"};
+  FieldBinding<std::optional<int64_t>> method_{"ARM.Method"};
   std::vector<ArmChange> changes_;
 };
 

@@ -3,7 +3,6 @@
 #pragma once
 
 #include <cstddef>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -31,7 +30,7 @@ class ParameterCollector final : public Collector {
 
  private:
   FieldBinding<std::string_view> name_{"PARM.Name"};
-  FieldBinding<std::optional<float>> value_{"PARM.Value"};
+  FieldBinding<double> value_{"PARM.Value"};
   std::vector<Parameter> parameters_;
   std::unordered_map<std::string, size_t> index_;
 };

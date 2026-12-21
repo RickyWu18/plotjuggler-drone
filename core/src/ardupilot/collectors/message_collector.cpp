@@ -16,7 +16,7 @@ std::string LogMessage::formatTimestamp() const {
 Action MessageCollector::onRow(const RowView& row) {
   const std::string_view text = text_.read(row);
   if (!text.empty()) {
-    const std::optional<double> severity = severity_.read(row);
+    const std::optional<int64_t> severity = severity_.read(row);
     messages_.push_back({*row.timeNs(), std::string(text), severity ? static_cast<int>(*severity) : -1});
   }
   return Action::kContinue;

@@ -132,6 +132,31 @@ TEST(Collectors, ParametersKeepTheLastValueInTheOrderOfFirstAppearance) {
   EXPECT_EQ(parameters[1].name, "A_PARAM");
 }
 
+TEST(Collectors, ParametersReadAValueThatIsNotAFloat) {
+  bb::Bytes log;
+  bb::fmt(log, kParm, 3 + 8 + 16 + 8, "PARM", "QNd", "TimeUS,Name,Value");
+  bb::header(log, kParm);
+  bb::put<uint64_t>(log, 1);
+  bb::putStr(log, "A_PARAM", 16);
+  bb::put<double>(log, 2.5);
+  ParameterCollector collector;
+  walkLog(log, {&collector});
+  const std::vector<Parameter> parameters = collector.take();
+  ASSERT_EQ(parameters.size(), 1u);
+  EXPECT_DOUBLE_EQ(parameters[0].value, 2.5);
+}
+
+TEST(Collectors, ParametersWithoutAValueAreNotCollected) {
+  bb::Bytes log;
+  bb::fmt(log, kParm, 3 + 8 + 16, "PARM", "QN", "TimeUS,Name");
+  bb::header(log, kParm);
+  bb::put<uint64_t>(log, 1);
+  bb::putStr(log, "A_PARAM", 16);
+  ParameterCollector collector;
+  walkLog(log, {&collector});
+  EXPECT_TRUE(collector.take().empty());
+}
+
 TEST(Collectors, MessagesSkipEmptyTextAndKeepTheirTime) {
   bb::Bytes log;
   defineAll(log);

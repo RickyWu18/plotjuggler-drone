@@ -37,7 +37,7 @@ class MessageCollector final : public Collector {
 
  private:
   FieldBinding<std::string_view> text_{"MSG.Message"};
-  FieldBinding<std::optional<double>> severity_{"MSG.Severity"};
+  FieldBinding<std::optional<int64_t>> severity_{"MSG.Severity"};
   std::vector<LogMessage> messages_;
 };
 
