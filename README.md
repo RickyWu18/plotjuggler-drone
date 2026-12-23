@@ -17,7 +17,7 @@ PlotJuggler is a fast, open-source time-series visualization tool. This reposito
 | Plugin | Description | PJ3 | PJ4 |
 |---|---|:---:|:---:|
 | **DataStreamMavlink** | Streams live MAVLink telemetry over UDP, TCP, or Serial. ([PJ3](pj3/DataStreamMavlink/README.md) / [PJ4](pj4/plugins/data_stream_mavlink/README.md)) | [v0.2.0](https://github.com/RickyWu18/plotjuggler-drone/releases/tag/pj3-v0.2.0) | [v0.1.0](https://github.com/RickyWu18/plotjuggler-drone/releases/tag/data_stream_mavlink/v0.1.0) |
-| **DataLoadArdupilot** | Loads ArduPilot `.BIN` flight logs with correct units. ([PJ3](pj3/DataLoadArdupilot/README.md) / [PJ4](pj4/plugins/data_load_ardupilot/README.md)) | [v0.2.0](https://github.com/RickyWu18/plotjuggler-drone/releases/tag/pj3-v0.2.0) | [v1.3.1](https://github.com/RickyWu18/plotjuggler-drone/releases/tag/data_load_ardupilot/v1.3.1) |
+| **DataLoadArdupilot** | Loads ArduPilot `.BIN` flight logs with correct units. ([PJ3](pj3/DataLoadArdupilot/README.md) / [PJ4](pj4/plugins/data_load_ardupilot/README.md)) | [v0.2.0](https://github.com/RickyWu18/plotjuggler-drone/releases/tag/pj3-v0.2.0) | [v1.4.0](https://github.com/RickyWu18/plotjuggler-drone/releases/tag/data_load_ardupilot/v1.4.0) |
 | **ToolboxTrajectoryCreator** | Turns position and attitude series into a 3D trajectory (TF, optional vehicle model) for the PJ4 3D scene. ([PJ4](pj4/plugins/toolbox_trajectory_creator/README.md)) | - | [v0.1.0](https://github.com/RickyWu18/plotjuggler-drone/releases/tag/toolbox_trajectory_creator/v0.1.0) |
 
 See each plugin's README for its feature list.

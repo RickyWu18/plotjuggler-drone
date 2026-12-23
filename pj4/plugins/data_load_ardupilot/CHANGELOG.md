@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-23
+
 ### Added
 - The version to export can be chosen when an embedded file is logged several times. Select a single file in the
   Embedded Files table to see the version's details, and use `<` and `>` to change it. The new Version column shows the
