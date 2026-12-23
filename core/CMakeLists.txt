@@ -61,9 +61,11 @@ add_library(pj_drone_core STATIC
   src/ardupilot/walk/walk.cpp
   ${PJ_MODE_TABLES_INC}
   ${PJ_LOG_MESSAGES_INC}
+  src/io/exclusive_file.cpp
   src/io/mapped_file.cpp
   src/io/serial_ports.cpp
   src/util/sha256.cpp
+  src/util/utf8.cpp
   src/mavlink/decoder.cpp)
 add_library(pj_drone::core ALIAS pj_drone_core)
 
@@ -116,9 +118,11 @@ if(PJ_BUILD_TESTS)
     tests/ardupilot/tools/mode_tools_test.cpp
     tests/ardupilot/tools/parameter_tools_test.cpp
     tests/ardupilot/walk/walk_test.cpp
+    tests/exclusive_file_test.cpp
     tests/mavlink_decoder_test.cpp
     tests/serial_ports_test.cpp
-    tests/sha256_test.cpp)
+    tests/sha256_test.cpp
+    tests/utf8_test.cpp)
   target_compile_definitions(pj_drone_core_test PRIVATE PJ_ARDUPILOTMEGA_XML="${PJ_MODE_TABLES_XML}")
   target_compile_options(pj_drone_core_test PRIVATE ${PJ_WARNING_FLAGS})
   target_include_directories(pj_drone_core_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)

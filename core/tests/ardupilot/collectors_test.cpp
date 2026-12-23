@@ -14,7 +14,6 @@
 #include "pj_drone_core/ardupilot/collectors/vehicle_collector.hpp"
 #include "pj_drone_core/ardupilot/decode.hpp"
 #include "pj_drone_core/ardupilot/prescan.hpp"
-#include "pj_drone_core/ardupilot/tools/embedded_file_tools.hpp"
 #include "pj_drone_core/ardupilot/walk/field_binding.hpp"
 #include "pj_drone_core/ardupilot/walk/walk.hpp"
 
@@ -27,7 +26,6 @@ constexpr uint8_t kParm = 40;
 constexpr uint8_t kMsg = 41;
 constexpr uint8_t kArm = 42;
 constexpr uint8_t kMode = 43;
-constexpr uint8_t kFile = 44;
 constexpr uint8_t kVer = 45;
 constexpr uint8_t kAtt = 46;
 constexpr uint8_t kGps = 47;
@@ -37,7 +35,7 @@ void defineAll(bb::Bytes& log) {
   bb::fmt(log, kMsg, 3 + 8 + 64, "MSG", "QZ", "TimeUS,Message");
   bb::fmt(log, kArm, 3 + 8 + 1 + 4 + 1 + 1, "ARM", "QBIBB", "TimeUS,ArmState,ArmChecks,Forced,Method");
   bb::fmt(log, kMode, 3 + 8 + 1 + 1, "MODE", "QBB", "TimeUS,Mode,Rsn");
-  bb::fmt(log, kFile, 3 + 8 + 16 + 4 + 1 + 64, "FILE", "QNIBZ", "TimeUS,FileName,Offset,Length,Data");
+  bb::fileFormat(log);
   bb::fmt(log, kVer, 3 + 8 + 1 + 64, "VER", "QBZ", "TimeUS,BU,FWS");
   bb::fmt(log, kAtt, 3 + 8 + 2, "ATT", "Qc", "TimeUS,Roll");
   bb::fmt(log, kGps, 3 + 8 + 1 + 4 + 2, "GPS", "QBIH", "TimeUS,Status,GMS,GWk");
@@ -77,15 +75,6 @@ void ver(bb::Bytes& log, uint64_t time_us, uint8_t build_id) {
   bb::put<uint64_t>(log, time_us);
   bb::put<uint8_t>(log, build_id);
   bb::putStr(log, "", 64);
-}
-
-void file(bb::Bytes& log, const std::string& name, uint32_t offset, const std::string& data) {
-  bb::header(log, kFile);
-  bb::put<uint64_t>(log, 1);
-  bb::putStr(log, name, 16);
-  bb::put<uint32_t>(log, offset);
-  bb::put<uint8_t>(log, static_cast<uint8_t>(data.size()));
-  bb::putStr(log, data, 64);
 }
 
 void gps(bb::Bytes& log, uint64_t time_us, uint8_t status, uint32_t ms_of_week, uint16_t week) {
@@ -322,41 +311,39 @@ TEST(Collectors, ArmAndModeTimestampsMoveByTheOffsetGivenToTake) {
   EXPECT_EQ(modes.take(kOffset, nullptr)[0].time_ns, 2'000'000'000 + kOffset);
 }
 
-TEST(Collectors, EmbeddedFilesAreIndexedAndTheirContentStreamsFromTheLog) {
+TEST(Collectors, EmbeddedFilesAreIndexedByWhereTheirContentLiesInTheLog) {
   bb::Bytes log;
   defineAll(log);
-  file(log, "a.txt", 0, "Hello, ");
-  file(log, "b.bin", 0, "xy");
-  file(log, "a.txt", 7, "world");
+  bb::fileChunk(log, "a.txt", 0, "Hello, ");
+  bb::fileChunk(log, "b.bin", 0, "xy");
+  bb::fileChunk(log, "a.txt", 7, "world");
   FileCollector collector;
   walkLog(log, {&collector});
   const std::vector<EmbeddedFile> files = collector.take();
   ASSERT_EQ(files.size(), 2u);
   const EmbeddedFile& a = files[0];
   EXPECT_EQ(a.name, "a.txt");
-  EXPECT_EQ(a.size, 12u);
-  EXPECT_EQ(a.gap_bytes, 0u);
-  EXPECT_EQ(a.sha256.size(), 64u);
+  ASSERT_EQ(a.versions.size(), 1u);
+  EXPECT_EQ(a.versions[0].size, 12u);
+  EXPECT_EQ(a.versions[0].sha256.size(), 64u);
 
   std::string content;
-  EXPECT_TRUE(streamEmbeddedFile(a, log.data(), log.size(), [&](const uint8_t* p, size_t n) {
-    content.append(reinterpret_cast<const char*>(p), n);
-    return true;
-  }));
+  for (const FileChunk& c : a.versions[0].chunks) {
+    content.append(reinterpret_cast<const char*>(log.data()) + c.log_pos, c.length);
+  }
   EXPECT_EQ(content, "Hello, world");
 }
 
-TEST(Collectors, AFileWithAGapCannotBeStreamed) {
+TEST(Collectors, AFileWithoutItsHeadIsRecognized) {
   bb::Bytes log;
   defineAll(log);
-  file(log, "a.txt", 0, "abc");
-  file(log, "a.txt", 10, "def");
+  bb::fileChunk(log, "a.txt", 10, "def");
   FileCollector collector;
   walkLog(log, {&collector});
   const std::vector<EmbeddedFile> files = collector.take();
   ASSERT_EQ(files.size(), 1u);
-  EXPECT_EQ(files[0].gap_bytes, 7u);
-  EXPECT_FALSE(streamEmbeddedFile(files[0], log.data(), log.size(), [](const uint8_t*, size_t) { return true; }));
+  ASSERT_EQ(files[0].versions.size(), 1u);
+  EXPECT_FALSE(files[0].versions[0].hasHead());
 }
 
 // ---- Collectors next to a decode ----
@@ -442,7 +429,7 @@ TEST(DecodeWithCollectors, ACollectorCanStopTheDecode) {
 TEST(DecodeWithCollectors, MessagesWithoutATopicStillReachACollector) {
   bb::Bytes log;
   defineAll(log);
-  file(log, "a.txt", 0, "abc");
+  bb::fileChunk(log, "a.txt", 0, "abc");
   const ByteSpan span{log.data(), log.size()};
   const PrescanResult info = prescan(span);
   FileCollector files;

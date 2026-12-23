@@ -21,8 +21,10 @@ Loads ArduPilot `.BIN` flight logs directly into PlotJuggler 4.x.
   - **Parameters** — all flight parameters from the log, with live search filtering and export of the listed
     parameters to a `.param` file.
   - **Embedded Files** — any files embedded in the log (e.g. crash dumps, config backups), exportable to a folder.
-    File names are validated before export, incomplete files are flagged and not exported, and you are asked
-    before existing files are overwritten.
+    A file can be logged several times: select it to see its versions and choose the one to export with `<` and
+    `>` (the largest is chosen at first). A version with a gap is exported up to the gap. Versions, and
+    files, whose start is missing are not listed. File names are validated, and you are asked before existing files are
+    overwritten.
   - **Messages** — all flight messages with timestamps.
   - **Loader Settings** — an optional custom mode names file (JSON or MAVLink `ardupilotmega.xml`) for custom
     firmware, and an optional log-message descriptions file (JSON or XML); it also shows which ArduPilot commit the

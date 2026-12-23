@@ -24,24 +24,31 @@ namespace ap = pj_drone::ardupilot;
 
 namespace {
 
-QString statusText(ap::FileStatus status) {
-  switch (status) {
-    case ap::FileStatus::kWarning:
-      return "Warning";
-    case ap::FileStatus::kCannotExport:
-      return "Cannot export";
-    case ap::FileStatus::kOk:
-      break;
-  }
-  return "OK";
+// The version this dialog shows and exports; null if the file has none
+const ap::FileVersion* usedVersion(const ap::EmbeddedFile& file) {
+  const auto index = ap::defaultVersion(file);
+  return index ? &file.versions[*index] : nullptr;
 }
 
-QString joinLines(const std::vector<std::string>& lines) {
-  QStringList out;
-  for (const auto& line : lines) {
-    out << QString::fromStdString(line);
+// Why the file cannot be exported, then which version is used
+QString fileDetails(const ap::EmbeddedFile& file) {
+  const auto index = ap::defaultVersion(file);
+  QStringList lines;
+  if (!ap::isSafeExportName(file.name)) {
+    lines << "unsafe file name";
   }
-  return out.join("\n");
+  if (!index) {
+    lines << "no FILE record has a usable Length";
+    return lines.join("\n");
+  }
+  const ap::FileVersion& version = file.versions[*index];
+  if (!version.hasHead()) {
+    lines << QString("the first %1 byte(s) are missing").arg(static_cast<qulonglong>(version.start_offset));
+  }
+  const qulonglong number = *index + 1;
+  const qulonglong count = file.versions.size();
+  lines << QString("version %1 of %2 in this log").arg(number).arg(count);
+  return lines.join("\n");
 }
 
 }  // namespace
@@ -51,11 +58,6 @@ ArdupilotInfoDialog::ArdupilotInfoDialog(
     const std::vector<ap::LogMessage>& msgs, const QString& log_path, const ApLoadStats& stats, QWidget* parent)
     : QDialog(parent), ui(new Ui::ArdupilotInfoDialog), _params(params), _embeddedFiles(files), _logPath(log_path) {
   ui->setupUi(this);
-
-  _fileChecks.reserve(files.size());
-  for (const auto& f : files) {
-    _fileChecks.push_back(ap::checkEmbeddedFile(f));
-  }
 
   // --- Parameters tab ---
   auto* table = ui->tableParams;
@@ -101,15 +103,16 @@ ArdupilotInfoDialog::ArdupilotInfoDialog(
     // Store the original _embeddedFiles index so the mapping survives column sorting
     nameItem->setData(Qt::UserRole, row);
     ftable->setItem(row, 0, nameItem);
-    ftable->setItem(row, 1, new QTableWidgetItem(QString::number(static_cast<qulonglong>(files[row].size)) + " bytes"));
 
-    // Bytes actually backed by chunk data (Size minus the gaps no chunk provides)
-    ftable->setItem(
-        row, 2, new QTableWidgetItem(QString::number(static_cast<qulonglong>(files[row].covered_bytes)) + " bytes"));
+    // Data is what the log holds; it is less than Size when the head of the file is missing
+    const ap::FileVersion* version = usedVersion(files[row]);
+    const qulonglong size = version != nullptr ? version->endOffset() : 0;
+    const qulonglong dataSize = version != nullptr ? version->size : 0;
+    ftable->setItem(row, 1, new QTableWidgetItem(QString::number(size) + " bytes"));
+    ftable->setItem(row, 2, new QTableWidgetItem(QString::number(dataSize) + " bytes"));
 
-    const auto& check = _fileChecks[static_cast<size_t>(row)];
-    auto* statusItem = new QTableWidgetItem(statusText(check.status));
-    statusItem->setToolTip(joinLines(check.details));
+    auto* statusItem = new QTableWidgetItem(ap::canExport(files[row].name, version) ? "OK" : "Cannot export");
+    statusItem->setToolTip(fileDetails(files[row]));
     ftable->setItem(row, 3, statusItem);
   }
   for (int col = 1; col <= 3; col++) {
@@ -119,8 +122,8 @@ ArdupilotInfoDialog::ArdupilotInfoDialog(
   ftable->setUpdatesEnabled(true);
 
   // "Export All" is available when at least one file can be exported
-  ui->btnExportAll->setEnabled(std::any_of(_fileChecks.begin(), _fileChecks.end(), [](const ap::FileCheck& c) {
-    return c.status != ap::FileStatus::kCannotExport;
+  ui->btnExportAll->setEnabled(std::any_of(files.begin(), files.end(), [](const ap::EmbeddedFile& f) {
+    return ap::canExport(f.name, usedVersion(f));
   }));
 
   connect(ftable, &QTableWidget::itemSelectionChanged, this, [this]() {
@@ -210,7 +213,7 @@ void ArdupilotInfoDialog::onExportAll() {
 
 void ArdupilotInfoDialog::exportFilesToFolder(const QList<QModelIndex>& rows) {
   // Files flagged "Cannot export" are already explained in the table; skip them.
-  std::vector<const ap::EmbeddedFile*> toExport;
+  std::vector<ap::ExportItem> toExport;
   for (const auto& idx : rows) {
     auto* nameItem = ui->tableFiles->item(idx.row(), 0);
     if (!nameItem) {
@@ -222,10 +225,12 @@ void ArdupilotInfoDialog::exportFilesToFolder(const QList<QModelIndex>& rows) {
       continue;
     }
 
-    if (_fileChecks[static_cast<size_t>(ef_idx)].status == ap::FileStatus::kCannotExport) {
+    const ap::EmbeddedFile& file = _embeddedFiles[static_cast<size_t>(ef_idx)];
+    const ap::FileVersion* version = usedVersion(file);
+    if (!ap::canExport(file.name, version)) {
       continue;
     }
-    toExport.push_back(&_embeddedFiles[static_cast<size_t>(ef_idx)]);
+    toExport.push_back({file.name, version});
   }
   if (toExport.empty()) {
     QMessageBox::information(this, "Export", "None of the selected files can be exported.");
@@ -279,12 +284,6 @@ void ArdupilotInfoDialog::exportFilesToFolder(const QList<QModelIndex>& rows) {
     msg += "\n\nFailed:";
     for (const auto& f : result.failed) {
       msg += "\n" + QString::fromStdString(f.name) + " - " + QString::fromStdString(f.reason);
-    }
-  }
-  if (!result.warnings.empty()) {
-    msg += "\n\nWarnings:";
-    for (const auto& w : result.warnings) {
-      msg += "\n" + QString::fromStdString(w);
     }
   }
 

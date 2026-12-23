@@ -5,39 +5,21 @@
 #include <gtest/gtest.h>
 
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "../bin_builder.hpp"
 #include "pj_drone_core/ardupilot/tools/embedded_file_tools.hpp"
 #include "pj_drone_core/ardupilot/walk/walk.hpp"
-#include "pj_drone_core/util/sha256.hpp"
 
 using namespace pj_drone::ardupilot;
 namespace bb = bin_builder_new;
 
 namespace {
 
-constexpr uint8_t kFile = 44;
-constexpr uint32_t kSizeLimit = 256u * 1024 * 1024;
-
 bb::Bytes fileFormat() {
   bb::Bytes log;
-  bb::fmt(log, kFile, 3 + 8 + 16 + 4 + 1 + 64, "FILE", "QNIBZ", "TimeUS,FileName,Offset,Length,Data");
+  bb::fileFormat(log);
   return log;
-}
-
-void chunk(bb::Bytes& log, const std::string& name, uint32_t offset, const std::string& data, uint8_t declared) {
-  bb::header(log, kFile);
-  bb::put<uint64_t>(log, 1);
-  bb::putStr(log, name, 16);
-  bb::put<uint32_t>(log, offset);
-  bb::put<uint8_t>(log, declared);
-  bb::putStr(log, data, 64);
-}
-
-void chunk(bb::Bytes& log, const std::string& name, uint32_t offset, const std::string& data) {
-  chunk(log, name, offset, data, static_cast<uint8_t>(data.size()));
 }
 
 std::vector<EmbeddedFile> collect(const bb::Bytes& log) {
@@ -46,128 +28,181 @@ std::vector<EmbeddedFile> collect(const bb::Bytes& log) {
   return files.take();
 }
 
-std::string content(const EmbeddedFile& file, const bb::Bytes& log) {
+std::string content(const FileVersion* version, const bb::Bytes& log) {
   std::string out;
-  EXPECT_TRUE(streamEmbeddedFile(file, log.data(), log.size(), [&](const uint8_t* p, size_t n) {
-    out.append(reinterpret_cast<const char*>(p), n);
-    return true;
-  }));
+  EXPECT_NE(version, nullptr);
+  if (version != nullptr) {
+    for (const FileChunk& c : version->chunks) {
+      out.append(reinterpret_cast<const char*>(log.data()) + c.log_pos, c.length);
+    }
+  }
   return out;
+}
+
+std::string selectedContent(const EmbeddedFile& file, const bb::Bytes& log) {
+  return content(&file.versions.at(defaultVersion(file).value()), log);
 }
 
 }  // namespace
 
-TEST(FileCollector, ALaterChunkReplacesTheMiddleOfAnEarlierOne) {
+TEST(FileCollector, AChunkThatContinuesIsAppendedEvenAfterAShortOne) {
   bb::Bytes log = fileFormat();
-  chunk(log, "a.txt", 0, "abcdefgh");
-  chunk(log, "a.txt", 3, "XY");
+  bb::fileChunk(log, "a.txt", 0, std::string(64, 'x'));
+  bb::fileChunk(log, "a.txt", 64, "abc");
+  bb::fileChunk(log, "a.txt", 67, "def");
   const std::vector<EmbeddedFile> files = collect(log);
   ASSERT_EQ(files.size(), 1u);
-  EXPECT_EQ(content(files[0], log), "abcXYfgh");
-  EXPECT_EQ(files[0].size, 8u);
-  EXPECT_EQ(files[0].covered_bytes, 8u);
-  EXPECT_EQ(files[0].gap_bytes, 0u);
-  EXPECT_EQ(files[0].overlap_bytes, 2u);
+  ASSERT_EQ(files[0].versions.size(), 1u);
+  EXPECT_TRUE(files[0].versions[0].hasHead());
+  EXPECT_EQ(content(&files[0].versions[0], log), std::string(64, 'x') + "abcdef");
 }
 
-TEST(FileCollector, ALaterChunkOverTheHeadOfAnEarlierOneKeepsItsTail) {
+TEST(FileCollector, VersionsWithDifferentContentAreKeptInLogOrder) {
   bb::Bytes log = fileFormat();
-  chunk(log, "a.txt", 2, "abcd");
-  chunk(log, "a.txt", 0, "XYZ");
+  bb::fileChunk(log, "a.txt", 0, "AAAA");
+  bb::fileChunk(log, "a.txt", 4, "AAAA");
+  bb::fileChunk(log, "a.txt", 0, "BBBB");
+  bb::fileChunk(log, "a.txt", 20, "tail");
   const std::vector<EmbeddedFile> files = collect(log);
   ASSERT_EQ(files.size(), 1u);
-  EXPECT_EQ(content(files[0], log), "XYZbcd");
-  EXPECT_EQ(files[0].overlap_bytes, 1u);
+  const std::vector<FileVersion>& versions = files[0].versions;
+  ASSERT_EQ(versions.size(), 3u);
+  EXPECT_EQ(content(&versions[0], log), "AAAAAAAA");
+  EXPECT_EQ(content(&versions[1], log), "BBBB");
+  EXPECT_FALSE(versions[2].hasHead());
+  EXPECT_EQ(versions[2].start_offset, 20u);
+  EXPECT_EQ(versions[2].size, 4u);
+  EXPECT_EQ(versions[2].endOffset(), 24u);
 }
 
-TEST(FileCollector, AChunkAcrossSeveralRunsAndTheGapBetweenThemReplacesThemAll) {
+TEST(FileCollector, OnlyTheLatestOfTheVersionsWithTheSameContentIsKept) {
   bb::Bytes log = fileFormat();
-  chunk(log, "a.txt", 0, "aa");
-  chunk(log, "a.txt", 3, "bb");  // byte 2 is a gap until the next chunk
-  chunk(log, "a.txt", 1, "XXXXXX");
+  bb::fileChunk(log, "a.txt", 0, "same");
+  bb::fileChunk(log, "a.txt", 0, "x");
+  bb::fileChunk(log, "a.txt", 0, "same");
+  bb::fileChunk(log, "a.txt", 0, "y");
+  const size_t before_other_file = log.size();
+  bb::fileChunk(log, "b.txt", 0, "same");
+  const std::vector<EmbeddedFile> files = collect(log);
+  ASSERT_EQ(files.size(), 2u);
+  const std::vector<FileVersion>& versions = files[0].versions;
+  ASSERT_EQ(versions.size(), 3u);
+  EXPECT_EQ(content(&versions[0], log), "x");
+  EXPECT_EQ(content(&versions[1], log), "same");
+  EXPECT_EQ(content(&versions[2], log), "y");
+  ASSERT_EQ(files[1].versions.size(), 1u);
+  EXPECT_GT(files[1].versions[0].chunks.at(0).log_pos, before_other_file);
+}
+
+TEST(FileCollector, AVersionWithoutItsHeadNeverReplacesOneWithTheSameContent) {
+  bb::Bytes log = fileFormat();
+  bb::fileChunk(log, "a.txt", 0, "same");
+  bb::fileChunk(log, "a.txt", 64, "same");
   const std::vector<EmbeddedFile> files = collect(log);
   ASSERT_EQ(files.size(), 1u);
-  EXPECT_EQ(content(files[0], log), "aXXXXXX");
-  EXPECT_EQ(files[0].gap_bytes, 0u);
-  EXPECT_EQ(files[0].overlap_bytes, 3u);
+  ASSERT_EQ(files[0].versions.size(), 2u);
+  EXPECT_TRUE(files[0].versions[0].hasHead());
 }
 
-TEST(FileCollector, TheSameChunkTwiceCountsAsOverlapNotAsMoreContent) {
+TEST(FileCollector, AJumpInOffsetKeepsThePartBeforeIt) {
   bb::Bytes log = fileFormat();
-  chunk(log, "a.txt", 0, "abc");
-  chunk(log, "a.txt", 0, "abc");
+  bb::fileChunk(log, "a.txt", 0, "abc");
+  bb::fileChunk(log, "a.txt", 10, "a longer tail");
   const std::vector<EmbeddedFile> files = collect(log);
   ASSERT_EQ(files.size(), 1u);
-  EXPECT_EQ(content(files[0], log), "abc");
-  EXPECT_EQ(files[0].size, 3u);
-  EXPECT_EQ(files[0].overlap_bytes, 3u);
+  EXPECT_EQ(files[0].versions.size(), 2u);
+  EXPECT_EQ(selectedContent(files[0], log), "abc");
 }
 
-TEST(FileCollector, ALengthBeyondTheDataFieldStoresTheFieldAndEstimatesTheDeclaredSize) {
+TEST(FileCollector, ARewriteThatLostItsHeadLeavesTheEarlierVersionIntact) {
   bb::Bytes log = fileFormat();
-  chunk(log, "a.txt", 0, std::string(64, 'x'), 200);
+  bb::fileChunk(log, "a.txt", 0, "AAAA");
+  bb::fileChunk(log, "a.txt", 4, "AAAA");
+  bb::fileChunk(log, "a.txt", 4, "BBBB");
+  bb::fileChunk(log, "a.txt", 8, "BBBBBBBB");
   const std::vector<EmbeddedFile> files = collect(log);
   ASSERT_EQ(files.size(), 1u);
-  ASSERT_EQ(files[0].chunks.size(), 1u);
-  EXPECT_EQ(files[0].chunks[0].declared_length, 200);
-  EXPECT_EQ(files[0].chunks[0].length, 64);
-  EXPECT_EQ(files[0].size, 64u);
-  EXPECT_EQ(files[0].estimated_size, 200u);
+  EXPECT_EQ(files[0].versions.size(), 2u);
+  EXPECT_EQ(selectedContent(files[0], log), "AAAAAAAA");
 }
 
-TEST(FileCollector, RowsWithoutANameOrWithoutBytesAreIgnored) {
+TEST(FileCollector, InterleavedFilesAreTrackedSeparately) {
   bb::Bytes log = fileFormat();
-  chunk(log, "", 0, "abc");
-  chunk(log, "a.txt", 0, "abc", 0);
+  bb::fileChunk(log, "a.txt", 0, "aa");
+  bb::fileChunk(log, "b.txt", 0, "bbb");
+  bb::fileChunk(log, "a.txt", 2, "AA");
+  bb::fileChunk(log, "b.txt", 3, "BBB");
+  const std::vector<EmbeddedFile> files = collect(log);
+  ASSERT_EQ(files.size(), 2u);
+  EXPECT_EQ(selectedContent(files[0], log), "aaAA");
+  EXPECT_EQ(selectedContent(files[1], log), "bbbBBB");
+}
+
+TEST(FileCollector, ARecordWithAnUnusableLengthIsFilteredOut) {
+  for (const uint8_t length : {uint8_t{0}, uint8_t{65}, uint8_t{255}}) {
+    bb::Bytes log = fileFormat();
+    bb::fileChunk(log, "a.txt", 0, "head");
+    bb::fileChunk(log, "a.txt", 4, "lost", length);
+    bb::fileChunk(log, "a.txt", 8, "tail");
+    const std::vector<EmbeddedFile> files = collect(log);
+    ASSERT_EQ(files.size(), 1u);
+    EXPECT_EQ(files[0].versions.size(), 2u);
+    EXPECT_EQ(selectedContent(files[0], log), "head");
+  }
+}
+
+TEST(FileCollector, AFileWithOnlyUnusableRecordsIsListedWithoutAVersion) {
+  for (const uint8_t length : {uint8_t{0}, uint8_t{200}}) {
+    bb::Bytes log = fileFormat();
+    bb::fileChunk(log, "a.txt", 0, "abc", length);
+    const std::vector<EmbeddedFile> files = collect(log);
+    ASSERT_EQ(files.size(), 1u);
+    EXPECT_EQ(files[0].name, "a.txt");
+    EXPECT_TRUE(files[0].versions.empty());
+  }
+}
+
+TEST(FileCollector, BytesAfterLengthAreNotPartOfTheContent) {
+  bb::Bytes log = fileFormat();
+  bb::fileChunk(log, "a.txt", 0, "abcdef", 3);
+  const std::vector<EmbeddedFile> files = collect(log);
+  ASSERT_EQ(files.size(), 1u);
+  EXPECT_EQ(selectedContent(files[0], log), "abc");
+}
+
+TEST(FileCollector, RowsWithoutANameAreIgnored) {
+  bb::Bytes log = fileFormat();
+  bb::fileChunk(log, "", 0, "abc");
   EXPECT_TRUE(collect(log).empty());
 }
 
-TEST(FileCollector, AFileLargerThanTheLimitIsLeftOut) {
+TEST(FileCollector, AnOffsetNearTheLimitDoesNotWrap) {
   bb::Bytes log = fileFormat();
-  chunk(log, "at_limit.bin", kSizeLimit - 1, "x");
-  chunk(log, "over_limit.bin", kSizeLimit, "x");
+  bb::fileChunk(log, "far.bin", 0xFFFFFFFFu, "x");
+  bb::fileChunk(log, "far.bin", 0, "y");  // continues the first one only if the next offset wrapped to 0
   const std::vector<EmbeddedFile> files = collect(log);
   ASSERT_EQ(files.size(), 1u);
-  EXPECT_EQ(files[0].name, "at_limit.bin");
-  EXPECT_EQ(files[0].size, kSizeLimit);
-  EXPECT_EQ(files[0].gap_bytes, kSizeLimit - 1u);
+  ASSERT_EQ(files[0].versions.size(), 2u);
+  EXPECT_EQ(files[0].versions[0].endOffset(), 0x100000000u);
 }
 
-TEST(FileCollector, TheDigestIsTakenOverTheNameAndEveryFileRecord) {
+TEST(FileCollector, TheDigestIsTheSha256OfTheContentHoweverItIsSplit) {
+  constexpr const char* kSha256OfAbc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
   bb::Bytes log = fileFormat();
-  chunk(log, "a.bin", 0, "abc");
+  bb::fileChunk(log, "a.bin", 0, "abc");
+  bb::fileChunk(log, "b.bin", 0, "a");
+  bb::fileChunk(log, "b.bin", 1, "bc");
   const std::vector<EmbeddedFile> files = collect(log);
-  ASSERT_EQ(files.size(), 1u);
-  // Name length (LE64) and name, chunk count (LE64), then per chunk: offset (LE32), Length, stored length, data.
-  pj_drone::util::Sha256 expected;
-  const uint8_t head[] = {5, 0, 0, 0, 0, 0, 0, 0, 'a', '.', 'b', 'i', 'n', 1, 0, 0, 0, 0, 0, 0, 0};
-  const uint8_t chunk_fixed[] = {0, 0, 0, 0, 3, 3};
-  expected.update(head, sizeof(head));
-  expected.update(chunk_fixed, sizeof(chunk_fixed));
-  expected.update(reinterpret_cast<const uint8_t*>("abc"), 3);
-  EXPECT_EQ(files[0].sha256, expected.hexDigest());
-}
-
-TEST(FileCollector, TheDigestChangesWithEveryRecordEvenOneLaterChunksHide) {
-  const auto digest_of = [](const std::vector<std::pair<uint32_t, std::string>>& chunks) {
-    bb::Bytes log = fileFormat();
-    for (const auto& [offset, data] : chunks) {
-      chunk(log, "a.bin", offset, data);
-    }
-    return collect(log).at(0).sha256;
-  };
-  const std::string base = digest_of({{0, "AAAA"}, {0, "BBBB"}});
-  EXPECT_EQ(base, digest_of({{0, "AAAA"}, {0, "BBBB"}}));
-  EXPECT_NE(base, digest_of({{0, "XXXX"}, {0, "BBBB"}}));  // the hidden chunk changed, the content did not
-  EXPECT_NE(base, digest_of({{0, "BBBB"}, {0, "AAAA"}}));  // the order changed
-  EXPECT_NE(digest_of({{0, "ab"}, {2, "cd"}}), digest_of({{0, "abcd"}}));  // the same content, split differently
+  ASSERT_EQ(files.size(), 2u);
+  EXPECT_EQ(files[0].versions.at(0).sha256, kSha256OfAbc);
+  EXPECT_EQ(files[1].versions.at(0).sha256, kSha256OfAbc);
 }
 
 TEST(FileCollector, FilesAreListedByName) {
   bb::Bytes log = fileFormat();
-  chunk(log, "c.txt", 0, "c");
-  chunk(log, "a.txt", 0, "a");
-  chunk(log, "b.txt", 0, "b");
+  bb::fileChunk(log, "c.txt", 0, "c");
+  bb::fileChunk(log, "a.txt", 0, "a");
+  bb::fileChunk(log, "b.txt", 0, "b");
   const std::vector<EmbeddedFile> files = collect(log);
   ASSERT_EQ(files.size(), 3u);
   EXPECT_EQ(files[0].name, "a.txt");

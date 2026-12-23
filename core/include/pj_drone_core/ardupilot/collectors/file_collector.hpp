@@ -16,38 +16,35 @@ namespace pj_drone::ardupilot {
 
 // Only the position is recorded, so the walk never holds file contents in memory.
 struct FileChunk {
-  uint32_t offset = 0;
-  uint8_t declared_length = 0;
-  uint8_t length = 0;  // what is actually stored: min(Length, 64, Data size)
   size_t log_pos = 0;
+  uint8_t length = 0;
+};
+
+// Chunks that each start where the previous one ended; the rules are in docs/ardupilot/file_decode_steps.md.
+struct FileVersion {
+  uint64_t start_offset = 0;  // offset of the first chunk; the bytes before it were never logged
+  uint64_t size = 0;          // bytes the log holds
+  std::vector<FileChunk> chunks;
+  std::string sha256;  // of the content
+
+  bool hasHead() const {
+    return start_offset == 0;
+  }
+  // The offset that continues this version; 64-bit so it cannot wrap.
+  uint64_t endOffset() const {
+    return start_offset + size;
+  }
 };
 
 struct EmbeddedFile {
-  // raw_name percent-escaped to printable ASCII ('%' too), so distinct raw names never collide.
+  // Valid UTF-8: invalid bytes, control characters and a '%' that reads like an escape become %XX, so distinct names in
+  // the log never collide.
   std::string name;
-  std::string raw_name;
-  std::vector<FileChunk> chunks;
-  uint64_t estimated_size = 0;  // from the declared lengths
-  uint64_t size = 0;
-  uint64_t covered_bytes = 0;
-  uint64_t gap_bytes = 0;
-  uint64_t overlap_bytes = 0;
-  std::string sha256;
+  std::vector<FileVersion> versions;  // in log order, without repeated content; empty if no record was usable
 };
 
-struct FileSegment {
-  uint64_t file_offset = 0;
-  uint64_t length = 0;
-  size_t log_pos = 0;
-  bool is_gap = false;
-};
-
-// Where chunks overlap, the later one in the log wins.
-std::vector<FileSegment> layoutEmbeddedFile(EmbeddedFile& file);
-
-// Hashes the FILE records, not the assembled content, so the cost follows the bytes the log holds rather than the size
-// of any gap. Every field is fixed-size or length-prefixed so different records cannot hash alike.
-std::string embeddedFileDigest(const EmbeddedFile& file, const uint8_t* log, size_t log_length);
+// SHA-256 of the content as read from `log` now; empty if a chunk lies outside it.
+std::string fileVersionDigest(const FileVersion& version, const uint8_t* log, size_t log_length);
 
 class FileCollector final : public Collector {
  public:
@@ -64,7 +61,7 @@ class FileCollector final : public Collector {
   FieldBinding<uint32_t> offset_{"FILE.Offset"};
   FieldBinding<uint8_t> length_{"FILE.Length"};
   FieldBinding<std::string_view> data_{"FILE.Data"};
-  std::unordered_map<std::string, std::vector<FileChunk>> chunks_;
+  std::unordered_map<std::string, std::vector<FileVersion>> versions_by_name_;
   std::vector<EmbeddedFile> files_;
 };
 

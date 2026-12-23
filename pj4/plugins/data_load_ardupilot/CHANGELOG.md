@@ -2,10 +2,31 @@
 
 ## [Unreleased]
 
+### Added
+- The version to export can be chosen when an embedded file is logged several times. Select a single file in the
+  Embedded Files table to see the version's details, and use `<` and `>` to change it. The new Version column shows the
+  chosen one; the largest is chosen at first. Versions with the same content are listed once, and
+  those whose start is missing are left out.
+
 ### Changed
+- The Embedded Files table has one Size column, the number of bytes that are exported, instead of Size and Data. It is
+  sorted by number, not by text.
 - The BIN reader in the shared core was rewritten: a quick first pass finds units, instances, the GPS time and the
   vehicle, then a single pass imports the samples and gathers the markers.
 - Samples are sent to PlotJuggler in batches of 4096 rows instead of one call per sample, which makes imports faster.
+- Embedded file names keep valid UTF-8 and a plain `%`. Only invalid bytes, control characters and a `%` followed by
+  two hex digits are shown as `%XX`.
+- Embedded files larger than 256 MiB are no longer left out.
+- A `FILE` record whose length exceeds its data field is ignored instead of being cut to fit.
+- An embedded file is either `OK` or `Cannot export` (unsafe file name); the `Warning` status is gone. A file whose start
+  is not in the log is not listed.
+- An embedded file that lost a chunk can be exported up to the missing chunk. Before, it could not be exported at all.
+
+### Fixed
+- An embedded file whose name ends with a dot or a space can be exported; the dot or space is removed. This happens when
+  the 16-byte name field of the log cuts a longer name, such as `follow_target_a.lua`, right after the dot.
+- An embedded file that is logged several times, for example on every arming, is no longer a mix of all of them.
+- Exporting an embedded file creates its temporary file exclusively, so an existing file or link is never written into.
 
 ## [1.3.1] - 2026-12-15
 
