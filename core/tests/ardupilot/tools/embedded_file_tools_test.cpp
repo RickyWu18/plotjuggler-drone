@@ -306,7 +306,12 @@ TEST_F(ExportFixtureNew, AUtf8NameIsWrittenUnderThatName) {
   const auto files = scan({{"\xE4\xB8\xAD.lua", "x"}});
   const auto result = exportEmbeddedFiles(log_path, defaultItems(files), root / "out", OverwritePolicy::kOverwrite);
   EXPECT_EQ(result.exported, 1U);
-  EXPECT_EQ(readAll(root / "out" / fs::path(L"\u4E2D.lua")), "x");
+#ifdef _WIN32
+  const fs::path name(L"\u4E2D.lua");
+#else
+  const fs::path name("\xE4\xB8\xAD.lua");  // a wide literal would be converted through the C locale and throw
+#endif
+  EXPECT_EQ(readAll(root / "out" / name), "x");
 }
 
 // Whether U+00C9 and U+00E9 name one file is up to the file system: either both exist or one is reported.
