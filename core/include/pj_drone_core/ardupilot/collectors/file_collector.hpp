@@ -14,8 +14,6 @@
 
 namespace pj_drone::ardupilot {
 
-enum class FileStatus { kOk, kError };
-
 // Only the position is recorded, so the walk never holds file contents in memory.
 struct FileChunk {
   size_t log_pos = 0;
@@ -24,12 +22,18 @@ struct FileChunk {
 
 // Chunks that each start where the previous one ended; the rules are in docs/ardupilot/file_decode_steps.md.
 struct FileVersion {
-  FileStatus status = FileStatus::kError;  // kOk if the first chunk has offset 0
-  uint64_t next_offset = 0;                // the offset that continues this version; 64-bit so it cannot wrap
+  uint64_t start_offset = 0;  // offset of the first chunk; the bytes before it were never logged
+  uint64_t size = 0;          // bytes the log holds
   std::vector<FileChunk> chunks;
   std::string sha256;  // of the content
 
-  uint64_t dataSize() const;
+  bool hasHead() const {
+    return start_offset == 0;
+  }
+  // The offset that continues this version; 64-bit so it cannot wrap.
+  uint64_t endOffset() const {
+    return start_offset + size;
+  }
 };
 
 struct EmbeddedFile {

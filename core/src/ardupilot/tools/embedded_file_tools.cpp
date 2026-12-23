@@ -113,20 +113,137 @@ std::string collisionKey(const std::filesystem::path& path) {
   return key;
 }
 
-}  // namespace
+// True for a dangling symbolic link too.
+bool existsNoFollow(const std::filesystem::path& path) {
+  std::error_code ec;
+  return std::filesystem::exists(std::filesystem::symlink_status(path, ec));
+}
 
-const FileVersion* defaultVersion(const EmbeddedFile& file) {
-  const FileVersion* best = nullptr;
-  uint64_t best_size = 0;
-  for (const FileVersion& version : file.versions) {
-    const uint64_t size = version.dataSize();
-    const bool same_status = best != nullptr && version.status == best->status;
-    if (best == nullptr || (same_status ? size >= best_size : version.status == FileStatus::kOk)) {
-      best = &version;
-      best_size = size;
+// A new file next to `target`, removed again unless moveTo() succeeds.
+class PartFile {
+ public:
+  // Exclusive creation: never write into an existing file or through a link planted at the temporary name.
+  explicit PartFile(const std::filesystem::path& target) {
+    for (int n = 0; n < 1000; n++) {
+      path_ = target;
+      path_ += (n == 0 ? "" : "." + std::to_string(n)) + ".part";
+      file_ = io::createExclusive(path_);
+      if (file_ != nullptr || !existsNoFollow(path_)) {
+        break;
+      }
+    }
+    owned_ = file_ != nullptr;
+  }
+  ~PartFile() {
+    close();
+    if (owned_) {
+      std::error_code ec;
+      std::filesystem::remove(path_, ec);
     }
   }
-  return best;
+  PartFile(const PartFile&) = delete;
+  PartFile& operator=(const PartFile&) = delete;
+
+  bool created() const {
+    return owned_;
+  }
+
+  // Writes the whole content and closes the file. Every chunk must lie inside `log`.
+  bool write(const FileVersion& version, const uint8_t* log) {
+    const bool wrote = std::all_of(version.chunks.begin(), version.chunks.end(), [this, log](const FileChunk& c) {
+      return std::fwrite(log + c.log_pos, 1, c.length, file_) == c.length;
+    });
+    return close() && wrote;
+  }
+
+  bool moveTo(const std::filesystem::path& target) {
+    std::error_code ec;
+    std::filesystem::rename(path_, target, ec);
+    if (ec) {
+      return false;
+    }
+    owned_ = false;
+    return true;
+  }
+
+ private:
+  bool close() {
+    std::FILE* file = std::exchange(file_, nullptr);
+    return file == nullptr || std::fclose(file) == 0;
+  }
+
+  std::filesystem::path path_;
+  std::FILE* file_ = nullptr;
+  bool owned_ = false;  // we created the file at path_ and have not moved it away
+};
+
+struct Outcome {
+  enum class Kind { kExported, kSkipped, kFailed };
+  Kind kind;
+  std::string reason;  // only for kFailed
+};
+
+Outcome failed(std::string reason) {
+  return {Outcome::Kind::kFailed, std::move(reason)};
+}
+
+// Writes one version to `target`, which must be a safe path that no other item of this export uses.
+Outcome exportVersion(
+    const FileVersion& version, const io::MappedFile& log, const std::filesystem::path& target,
+    OverwritePolicy policy) {
+  // An empty digest (chunk outside a shortened log) must not match an unset stored digest.
+  const auto matches_scan = [&version, &log] {
+    const std::string digest = fileVersionDigest(version, log.data(), log.size());
+    return !digest.empty() && digest == version.sha256;
+  };
+  const auto must_skip = [&target, policy] {
+    return policy == OverwritePolicy::kSkipExisting && existsNoFollow(target);
+  };
+
+  if (!matches_scan()) {
+    return failed("log changed since it was scanned");
+  }
+  if (must_skip()) {
+    return {Outcome::Kind::kSkipped, {}};
+  }
+  std::error_code ec;
+  std::filesystem::create_directories(target.parent_path(), ec);
+  if (ec) {
+    return failed("cannot create directory");
+  }
+  PartFile part(target);
+  if (!part.created()) {
+    return failed("could not create temporary file");
+  }
+  if (!part.write(version, log.data())) {
+    return failed("could not write file");
+  }
+  // The log may have been modified under the mapping while we wrote.
+  if (!matches_scan()) {
+    return failed("log changed while exporting");
+  }
+  // A file may have appeared since the check above.
+  if (must_skip()) {
+    return {Outcome::Kind::kSkipped, {}};
+  }
+  if (!part.moveTo(target)) {
+    return failed("could not move file into place");
+  }
+  return {Outcome::Kind::kExported, {}};
+}
+
+}  // namespace
+
+std::optional<size_t> defaultVersion(const EmbeddedFile& file) {
+  // In reverse, because max_element() returns the first of equal elements and the latest must win.
+  const auto best =
+      std::max_element(file.versions.rbegin(), file.versions.rend(), [](const FileVersion& a, const FileVersion& b) {
+        return std::pair(a.hasHead(), a.size) < std::pair(b.hasHead(), b.size);
+      });
+  if (best == file.versions.rend()) {
+    return std::nullopt;
+  }
+  return static_cast<size_t>(file.versions.rend() - best) - 1;
 }
 
 bool isSafeExportName(std::string_view name) {
@@ -134,16 +251,15 @@ bool isSafeExportName(std::string_view name) {
 }
 
 bool canExport(std::string_view name, const FileVersion* version) {
-  return version != nullptr && version->status == FileStatus::kOk && isSafeExportName(name);
+  return version != nullptr && version->hasHead() && isSafeExportName(name);
 }
 
-std::vector<std::string> findExportConflicts(const std::vector<std::string>& names, const std::filesystem::path& dir) {
+std::vector<std::string> findExportConflicts(const std::vector<ExportItem>& items, const std::filesystem::path& dir) {
   std::vector<std::string> conflicts;
-  for (const std::string& name : names) {
-    const auto path = resolveExportPath(dir, name);
-    std::error_code ec;
-    if (path && std::filesystem::exists(std::filesystem::symlink_status(*path, ec))) {
-      conflicts.push_back(name);
+  for (const ExportItem& item : items) {
+    const auto path = resolveExportPath(dir, item.name);
+    if (path && existsNoFollow(*path)) {
+      conflicts.push_back(item.name);
     }
   }
   return conflicts;
@@ -152,11 +268,6 @@ std::vector<std::string> findExportConflicts(const std::vector<std::string>& nam
 ExportResult exportEmbeddedFiles(
     const std::filesystem::path& log_path, const std::vector<ExportItem>& items, const std::filesystem::path& dir,
     OverwritePolicy policy) {
-  ExportResult result;
-  const auto fail = [&result](const ExportItem& item, std::string reason) {
-    result.failed.push_back({item.name, std::move(reason)});
-  };
-
   // "a/b" and "a\b" resolve to the same target; writing neither beats silently keeping one.
   std::map<std::string, size_t> target_uses;
   for (const ExportItem& item : items) {
@@ -165,113 +276,56 @@ ExportResult exportEmbeddedFiles(
     }
   }
 
-  std::vector<std::filesystem::path> written;
   io::MappedFile log;
   std::string open_error;
   const bool opened = log.open(log_path, &open_error);
+  std::vector<std::filesystem::path> written;
 
-  for (const ExportItem& item : items) {
+  const auto export_item = [&](const ExportItem& item) -> Outcome {
     if (!opened) {
-      fail(item, "cannot read log: " + open_error);
-      continue;
+      return failed("cannot read log: " + open_error);
     }
-    if (item.version->status == FileStatus::kError) {
-      fail(item, "the start of the file is missing");
-      continue;
+    if (!item.version->hasHead()) {
+      return failed("the start of the file is missing");
     }
-
-    // An empty digest (chunk outside a shortened log) must not match an unset stored digest.
-    const auto matches_scan = [&] {
-      const std::string digest = fileVersionDigest(*item.version, log.data(), log.size());
-      return !digest.empty() && digest == item.version->sha256;
-    };
-    if (!matches_scan()) {
-      fail(item, "log changed since it was scanned");
-      continue;
-    }
-
-    const auto path = resolveExportPath(dir, item.name);
-    if (!path) {
-      fail(item, "unsafe file name");
-      continue;
-    }
-    if (target_uses[collisionKey(*path)] > 1) {
-      fail(item, "another file in this export has the same target path");
-      continue;
+    const auto target = resolveExportPath(dir, item.name);
+    if (!target) {
+      return failed("unsafe file name");
     }
     std::error_code ec;
-    const auto existing = std::filesystem::symlink_status(*path, ec);
+    const auto existing = std::filesystem::symlink_status(*target, ec);
     const bool exists = std::filesystem::exists(existing);
-    if (exists && !std::filesystem::is_regular_file(existing)) {
-      fail(item, "target exists and is not a regular file");
-      continue;
-    }
     // The file system may fold names that collisionKey() keeps apart, such as non-ASCII letter case.
-    const auto is_target = [&path, &ec](const std::filesystem::path& other) {
-      return std::filesystem::equivalent(*path, other, ec);
+    const auto is_target = [&target, &ec](const std::filesystem::path& other) {
+      return std::filesystem::equivalent(*target, other, ec);
     };
-    if (exists && std::any_of(written.begin(), written.end(), is_target)) {
-      fail(item, "another file in this export has the same target path");
-      continue;
+    if (target_uses[collisionKey(*target)] > 1 || (exists && std::any_of(written.begin(), written.end(), is_target))) {
+      return failed("another file in this export has the same target path");
     }
-    if (exists && policy == OverwritePolicy::kSkipExisting) {
-      result.skipped.push_back(item.name);
-      continue;
+    if (exists && !std::filesystem::is_regular_file(existing)) {
+      return failed("target exists and is not a regular file");
     }
+    Outcome outcome = exportVersion(*item.version, log, *target, policy);
+    if (outcome.kind == Outcome::Kind::kExported) {
+      written.push_back(*target);
+    }
+    return outcome;
+  };
 
-    std::filesystem::create_directories(path->parent_path(), ec);
-    if (ec) {
-      fail(item, "cannot create directory");
-      continue;
+  ExportResult result;
+  for (const ExportItem& item : items) {
+    Outcome outcome = export_item(item);
+    switch (outcome.kind) {
+      case Outcome::Kind::kExported:
+        result.exported++;
+        break;
+      case Outcome::Kind::kSkipped:
+        result.skipped.push_back(item.name);
+        break;
+      case Outcome::Kind::kFailed:
+        result.failed.push_back({item.name, std::move(outcome.reason)});
+        break;
     }
-
-    // Exclusive creation: never write into an existing file or through a link planted at the temporary name.
-    auto part = *path;
-    part += ".part";
-    std::FILE* out = io::createExclusive(part);
-    for (int n = 1; out == nullptr && n < 1000 && std::filesystem::exists(std::filesystem::symlink_status(part, ec));
-         n++) {
-      part = *path;
-      part += "." + std::to_string(n) + ".part";
-      out = io::createExclusive(part);
-    }
-    if (out == nullptr) {
-      fail(item, "could not create temporary file");
-      continue;
-    }
-    // matches_scan() has checked that every chunk lies inside the log.
-    const std::vector<FileChunk>& chunks = item.version->chunks;
-    bool wrote = std::all_of(chunks.begin(), chunks.end(), [&log, out](const FileChunk& c) {
-      return std::fwrite(log.data() + c.log_pos, 1, c.length, out) == c.length;
-    });
-    wrote = std::fclose(out) == 0 && wrote;
-    if (!wrote) {
-      std::filesystem::remove(part, ec);
-      fail(item, "could not write file");
-      continue;
-    }
-    // The log may have been modified under the mapping while we wrote.
-    if (!matches_scan()) {
-      std::filesystem::remove(part, ec);
-      fail(item, "log changed while exporting");
-      continue;
-    }
-    // A file may have appeared since the check above.
-    if (policy == OverwritePolicy::kSkipExisting &&
-        std::filesystem::exists(std::filesystem::symlink_status(*path, ec))) {
-      std::filesystem::remove(part, ec);
-      result.skipped.push_back(item.name);
-      continue;
-    }
-    std::filesystem::rename(part, *path, ec);
-    if (ec) {
-      std::filesystem::remove(part, ec);
-      fail(item, "could not move file into place");
-      continue;
-    }
-
-    written.push_back(*path);
-    result.exported++;
   }
   return result;
 }

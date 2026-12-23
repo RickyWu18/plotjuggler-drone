@@ -57,7 +57,7 @@ std::vector<EmbeddedFile> scanFiles(const std::vector<uint8_t>& log) {
 std::vector<ExportItem> defaultItems(const std::vector<EmbeddedFile>& files) {
   std::vector<ExportItem> items;
   for (const EmbeddedFile& file : files) {
-    items.push_back({file.name, defaultVersion(file)});
+    items.push_back({file.name, &file.versions.at(defaultVersion(file).value())});
   }
   return items;
 }
@@ -154,7 +154,8 @@ TEST_F(ExportFixtureNew, TrailingDotsAndSpacesAreRemovedFromTheTarget) {
   EXPECT_TRUE(result.failed.empty());
   EXPECT_EQ(readAll(root / "out" / "follow_target_a"), "lua");
   EXPECT_EQ(readAll(root / "out" / "dir" / "x"), "nested");
-  EXPECT_EQ(findExportConflicts({"follow_target_a."}, root / "out"), std::vector<std::string>{"follow_target_a."});
+  EXPECT_EQ(
+      findExportConflicts({{"follow_target_a.", nullptr}}, root / "out"), std::vector<std::string>{"follow_target_a."});
 }
 
 TEST_F(ExportFixtureNew, NamesThatDifferOnlyInTrailingDotsAreReportedNotOverwritten) {
@@ -179,8 +180,8 @@ TEST_F(ExportFixtureNew, ExistingFileIsOverwrittenOrSkippedAccordingToPolicy) {
   const auto files = scan({{"a.bin", "new"}});
   writeBytes(root / "out" / "a.bin", {'o', 'l', 'd'});
 
-  EXPECT_EQ(
-      findExportConflicts({"a.bin", "new.bin", "../flight.bin"}, root / "out"), std::vector<std::string>{"a.bin"});
+  const std::vector<ExportItem> items = {{"a.bin", nullptr}, {"new.bin", nullptr}, {"../flight.bin", nullptr}};
+  EXPECT_EQ(findExportConflicts(items, root / "out"), std::vector<std::string>{"a.bin"});
 
   auto skipped = exportEmbeddedFiles(log_path, defaultItems(files), root / "out", OverwritePolicy::kSkipExisting);
   EXPECT_EQ(skipped.exported, 0U);
@@ -282,10 +283,9 @@ TEST_F(ExportFixtureNew, ExactlyTheRequestedVersionIsExported) {
 }
 
 TEST(EmbeddedFileToolsNew, CanExportNeedsASafeNameAndAVersionWithItsHead) {
-  FileVersion whole;
-  whole.status = FileStatus::kOk;
+  const FileVersion whole;
   FileVersion headless;
-  headless.status = FileStatus::kError;
+  headless.start_offset = 64;
   EXPECT_TRUE(canExport("@SYS/a.txt", &whole));
   EXPECT_FALSE(canExport("../a.txt", &whole));
   EXPECT_FALSE(canExport("@SYS/a.txt", &headless));
@@ -295,21 +295,19 @@ TEST(EmbeddedFileToolsNew, CanExportNeedsASafeNameAndAVersionWithItsHead) {
 TEST(EmbeddedFileToolsNew, DefaultVersionPrefersAHeadThenTheMostDataThenTheLatest) {
   const auto version = [](uint32_t start, uint8_t size) {
     FileVersion v;
-    v.status = start == 0 ? FileStatus::kOk : FileStatus::kError;
-    v.next_offset = uint64_t{start} + size;
-    v.chunks = {{0, size}};
+    v.start_offset = start;
+    v.size = size;
     return v;
   };
   const auto selected = [](const std::vector<FileVersion>& versions) {
-    const EmbeddedFile file{"a.bin", versions};
-    return defaultVersion(file) - file.versions.data();
+    return defaultVersion(EmbeddedFile{"a.bin", versions}).value();
   };
-  EXPECT_EQ(defaultVersion(EmbeddedFile{}), nullptr);
-  EXPECT_EQ(selected({version(0, 1), version(0, 3), version(0, 2)}), 1);
-  EXPECT_EQ(selected({version(0, 3), version(0, 3)}), 1);
-  EXPECT_EQ(selected({version(0, 1), version(8, 9)}), 0);
-  EXPECT_EQ(selected({version(8, 9), version(0, 1)}), 1);
-  EXPECT_EQ(selected({version(8, 4), version(100, 1)}), 0);  // the second ends further out, but holds less data
+  EXPECT_FALSE(defaultVersion(EmbeddedFile{}).has_value());
+  EXPECT_EQ(selected({version(0, 1), version(0, 3), version(0, 2)}), 1U);
+  EXPECT_EQ(selected({version(0, 3), version(0, 3)}), 1U);
+  EXPECT_EQ(selected({version(0, 1), version(8, 9)}), 0U);
+  EXPECT_EQ(selected({version(8, 9), version(0, 1)}), 1U);
+  EXPECT_EQ(selected({version(8, 4), version(100, 1)}), 0U);  // the second ends further out, but holds less data
 }
 
 TEST(EmbeddedFileToolsNew, ScannedNamesEscapeNonPrintableBytesAndPercent) {

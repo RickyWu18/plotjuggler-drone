@@ -75,22 +75,14 @@ std::string sanitizeFileName(std::string_view raw) {
 
 // Keeps only the latest of the versions with the same content. One without its head never replaces one that has it.
 void removeRepeatedContent(std::vector<FileVersion>& versions) {
-  std::set<std::pair<FileStatus, std::string>> seen;
+  std::set<std::pair<bool, std::string>> seen;
   const auto removed = std::remove_if(versions.rbegin(), versions.rend(), [&seen](const FileVersion& version) {
-    return !seen.emplace(version.status, version.sha256).second;
+    return !seen.emplace(version.hasHead(), version.sha256).second;
   });
   versions.erase(versions.begin(), removed.base());
 }
 
 }  // namespace
-
-uint64_t FileVersion::dataSize() const {
-  uint64_t size = 0;
-  for (const FileChunk& c : chunks) {
-    size += c.length;
-  }
-  return size;
-}
 
 std::string fileVersionDigest(const FileVersion& version, const uint8_t* log, size_t log_length) {
   util::Sha256 hasher;
@@ -117,14 +109,12 @@ Action FileCollector::onRow(const RowView& row) {
   }
 
   const uint32_t offset = offset_.read(row);
-  if (versions.empty() || offset != versions.back().next_offset) {
-    FileVersion& started = versions.emplace_back();
-    started.status = offset == 0 ? FileStatus::kOk : FileStatus::kError;
-    started.next_offset = offset;
+  if (versions.empty() || offset != versions.back().endOffset()) {
+    versions.emplace_back().start_offset = offset;
   }
   FileVersion& current = versions.back();
   current.chunks.push_back({row.logPosition() + data.offset, length});
-  current.next_offset += length;
+  current.size += length;
   return Action::kContinue;
 }
 

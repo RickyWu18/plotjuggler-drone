@@ -25,10 +25,10 @@ namespace ap = pj_drone::ardupilot;
 
 namespace {
 
-std::string versionInfo(const ap::ExportItem& item) {
-  const char* status = ap::isSafeExportName(item.name) ? "OK" : "Cannot export (unsafe file name)";
-  return "File: " + item.name + "\nStatus: " + status + "\nSize: " + std::to_string(item.version->dataSize()) +
-         " bytes\nSHA-256: " + item.version->sha256;
+std::string versionInfo(const std::string& name, const ap::FileVersion& version) {
+  const char* status = ap::isSafeExportName(name) ? "OK" : "Cannot export (unsafe file name)";
+  return "File: " + name + "\nStatus: " + status + "\nSize: " + std::to_string(version.size) +
+         " bytes\nSHA-256: " + version.sha256;
 }
 
 bool contains(const std::vector<std::string>& names, const std::string& name) {
@@ -97,18 +97,19 @@ std::string ArdupilotDialog::widget_data() {
 
   // Embedded Files tab
   std::vector<std::vector<PJ::TableItem>> file_rows;
-  file_rows.reserve(file_choices_.size());
+  file_rows.reserve(files_.size());
   bool any_exportable = false;
   bool selected_exportable = false;
   for (size_t i = 0; i < files_.size(); i++) {
-    const bool exportable = ap::isSafeExportName(files_[i].name);
+    const ap::EmbeddedFile& file = files_[i].file;
+    const bool exportable = ap::isSafeExportName(file.name);
     any_exportable |= exportable;
-    selected_exportable |= exportable && contains(selected_files_, files_[i].name);
-    const uint64_t number = versionIndex(i) + 1;
-    const uint64_t size = file_choices_[i].version->dataSize();
+    selected_exportable |= exportable && contains(selected_files_, file.name);
+    const uint64_t number = files_[i].chosen + 1;
+    const uint64_t size = files_[i].version().size;
     file_rows.push_back(
-        {files_[i].name,
-         {number, std::to_string(number) + "/" + std::to_string(files_[i].versions.size())},
+        {file.name,
+         {number, std::to_string(number) + "/" + std::to_string(file.versions.size())},
          {size, std::to_string(size) + " bytes"},
          exportable ? "OK" : "Cannot export"});
     wd.setCellTooltip("tableFiles", static_cast<int>(i), 3, exportable ? "" : "unsafe file name");
@@ -118,32 +119,32 @@ std::string ArdupilotDialog::widget_data() {
   wd.setSelectedItems("tableFiles", selected_files_);
   wd.setFolderPicker("btnExportSelected", "Export Selected...", "Select Export Folder");
   wd.setFolderPicker("btnExportAll", "Export All...", "Select Export Folder");
-  const bool deciding = !pending_names_.empty();
+  const bool deciding = pending_export_.has_value();
   wd.setEnabled("btnExportSelected", selected_exportable && !deciding);
   wd.setEnabled("btnExportAll", any_exportable && !deciding);
 
-  const std::optional<size_t> viewed = viewedFile();
-  wd.setVisible("groupVersion", viewed.has_value());
-  if (viewed) {
-    const ap::EmbeddedFile& file = files_[*viewed];
-    const size_t index = versionIndex(*viewed);
-    wd.setLabel("labelVersionInfo", versionInfo(file_choices_[*viewed]));
-    wd.setLabel("labelVersionNumber", std::to_string(index + 1) + "/" + std::to_string(file.versions.size()));
-    wd.setEnabled("btnVersionPrevious", index > 0);
-    wd.setEnabled("btnVersionNext", index + 1 < file.versions.size());
+  const FileRow* viewed = viewedFile();
+  wd.setVisible("groupVersion", viewed != nullptr);
+  if (viewed != nullptr) {
+    const size_t count = viewed->file.versions.size();
+    wd.setLabel("labelVersionInfo", versionInfo(viewed->file.name, viewed->version()));
+    wd.setLabel("labelVersionNumber", std::to_string(viewed->chosen + 1) + "/" + std::to_string(count));
+    wd.setEnabled("btnVersionPrevious", viewed->chosen > 0);
+    wd.setEnabled("btnVersionNext", viewed->chosen + 1 < count);
   }
 
   wd.setVisible("groupConflict", deciding);
   if (deciding) {
+    const std::vector<std::string>& conflicts = pending_export_->conflicts;
     std::string text;
     constexpr size_t kShown = 8;
-    for (size_t i = 0; i < pending_conflicts_.size() && i < kShown; i++) {
-      text += (text.empty() ? "" : "\n") + pending_conflicts_[i];
+    for (size_t i = 0; i < conflicts.size() && i < kShown; i++) {
+      text += (text.empty() ? "" : "\n") + conflicts[i];
     }
-    if (pending_conflicts_.size() > kShown) {
-      text += "\n... and " + std::to_string(pending_conflicts_.size() - kShown) + " more";
+    if (conflicts.size() > kShown) {
+      text += "\n... and " + std::to_string(conflicts.size() - kShown) + " more";
     }
-    text += "\n\n" + std::to_string(pending_conflicts_.size()) + " file(s) already exist in:\n" + pending_dir_;
+    text += "\n\n" + std::to_string(conflicts.size()) + " file(s) already exist in:\n" + pending_export_->dir;
     wd.setLabel("labelConflict", text);
   }
 
@@ -219,23 +220,24 @@ bool ArdupilotDialog::onFolderSelected(std::string_view name, std::string_view p
     return false;
   }
   // Files flagged "Cannot export" are already explained in the table; skip them instead of re-reporting.
-  std::vector<std::string> names;
-  for (const auto& choice : file_choices_) {
-    if ((all || contains(selected_files_, choice.name)) && ap::isSafeExportName(choice.name)) {
-      names.push_back(choice.name);
+  PendingExport pending{std::string(path), {}, {}};
+  for (size_t i = 0; i < files_.size(); i++) {
+    const std::string& file_name = files_[i].file.name;
+    if ((all || contains(selected_files_, file_name)) && ap::isSafeExportName(file_name)) {
+      pending.rows.push_back(i);
     }
   }
-  if (names.empty()) {
+  if (pending.rows.empty()) {
     return false;
   }
 
-  clearPendingExport();
-  pending_dir_ = std::string(path);
-  pending_names_ = std::move(names);
-  pending_conflicts_ = ap::findExportConflicts(pending_names_, pj_drone::io::pathFromUtf8(pending_dir_));
+  pending.conflicts = ap::findExportConflicts(exportItems(pending.rows), pj_drone::io::pathFromUtf8(pending.dir));
   status_.clear();
-  if (pending_conflicts_.empty()) {
-    runPendingExport(ap::OverwritePolicy::kOverwrite);  // nothing to overwrite, so the policy does not matter
+  if (pending.conflicts.empty()) {
+    pending_export_.reset();
+    runExport(pending, ap::OverwritePolicy::kOverwrite);  // nothing to overwrite, so the policy does not matter
+  } else {
+    pending_export_ = std::move(pending);
   }
   return true;
 }
@@ -249,27 +251,31 @@ bool ArdupilotDialog::onClicked(std::string_view name) {
     setLogMetadata({});
     return true;
   }
-  if (const auto viewed = viewedFile()) {
-    const std::vector<ap::FileVersion>& versions = files_[*viewed].versions;
-    const size_t index = versionIndex(*viewed);
-    if (name == "btnVersionPrevious" && index > 0) {
-      file_choices_[*viewed].version = &versions[index - 1];
-    } else if (name == "btnVersionNext" && index + 1 < versions.size()) {
-      file_choices_[*viewed].version = &versions[index + 1];
-    } else {
+  if (name == "btnVersionPrevious") {
+    FileRow* viewed = viewedFile();
+    if (viewed == nullptr || viewed->chosen == 0) {
       return false;
     }
+    viewed->chosen--;
     return true;
   }
-  if (pending_names_.empty()) {
+  if (name == "btnVersionNext") {
+    FileRow* viewed = viewedFile();
+    if (viewed == nullptr || viewed->chosen + 1 == viewed->file.versions.size()) {
+      return false;
+    }
+    viewed->chosen++;
+    return true;
+  }
+  if (!pending_export_) {
     return false;
   }
   if (name == "btnConflictOverwrite") {
-    runPendingExport(ap::OverwritePolicy::kOverwrite);
+    runExport(*std::exchange(pending_export_, std::nullopt), ap::OverwritePolicy::kOverwrite);
   } else if (name == "btnConflictSkip") {
-    runPendingExport(ap::OverwritePolicy::kSkipExisting);
+    runExport(*std::exchange(pending_export_, std::nullopt), ap::OverwritePolicy::kSkipExisting);
   } else if (name == "btnConflictCancel") {
-    clearPendingExport();
+    pending_export_.reset();
     status_ = "Export cancelled.";
   } else {
     return false;
@@ -277,44 +283,33 @@ bool ArdupilotDialog::onClicked(std::string_view name) {
   return true;
 }
 
-/// Index into files_ of the file shown in the version panel: the only selected one, unless an export is waiting.
-std::optional<size_t> ArdupilotDialog::viewedFile() const {
-  if (selected_files_.size() != 1 || !pending_names_.empty()) {
-    return std::nullopt;
+/// The file shown in the version panel: the only selected one, unless an export is waiting. Null if there is none.
+ArdupilotDialog::FileRow* ArdupilotDialog::viewedFile() {
+  if (selected_files_.size() != 1 || pending_export_) {
+    return nullptr;
   }
-  for (size_t i = 0; i < files_.size(); i++) {
-    if (files_[i].name == selected_files_.front()) {
-      return i;
-    }
-  }
-  return std::nullopt;
+  const auto it = std::find_if(
+      files_.begin(), files_.end(), [this](const FileRow& row) { return row.file.name == selected_files_.front(); });
+  return it == files_.end() ? nullptr : &*it;
 }
 
-/// Position of the chosen version in the file's versions.
-size_t ArdupilotDialog::versionIndex(size_t file) const {
-  return static_cast<size_t>(file_choices_[file].version - files_[file].versions.data());
-}
-
-void ArdupilotDialog::clearPendingExport() {
-  pending_names_.clear();
-  pending_conflicts_.clear();
-  pending_dir_.clear();
-}
-
-void ArdupilotDialog::runPendingExport(ap::OverwritePolicy policy) {
-  std::vector<ap::ExportItem> to_export;
-  for (const auto& choice : file_choices_) {
-    if (contains(pending_names_, choice.name)) {
-      to_export.push_back(choice);
-    }
+/// The chosen versions of `rows`; they point into files_, so use them right away.
+std::vector<ap::ExportItem> ArdupilotDialog::exportItems(const std::vector<size_t>& rows) const {
+  std::vector<ap::ExportItem> items;
+  items.reserve(rows.size());
+  for (const size_t row : rows) {
+    items.push_back({files_[row].file.name, &files_[row].version()});
   }
-  const std::string dir = pending_dir_;
-  clearPendingExport();
+  return items;
+}
+
+void ArdupilotDialog::runExport(const PendingExport& pending, ap::OverwritePolicy policy) {
   selected_files_.clear();  // hides the version panel; a click on the same row then counts as a new selection
 
   const auto result = ap::exportEmbeddedFiles(
-      pj_drone::io::pathFromUtf8(filepath_), to_export, pj_drone::io::pathFromUtf8(dir), policy);
-  status_ = "Exported " + std::to_string(result.exported) + " file(s) to:\n" + dir;
+      pj_drone::io::pathFromUtf8(filepath_), exportItems(pending.rows), pj_drone::io::pathFromUtf8(pending.dir),
+      policy);
+  status_ = "Exported " + std::to_string(result.exported) + " file(s) to:\n" + pending.dir;
   if (!result.skipped.empty()) {
     status_ += "\n\nSkipped (already exist):";
     for (const auto& skipped : result.skipped) {
@@ -395,11 +390,10 @@ void ArdupilotDialog::refilterParameters() {
 void ArdupilotDialog::scanFile() {
   scanned_path_ = filepath_;
   params_.clear();
-  file_choices_.clear();
   files_.clear();
   messages_.clear();
   selected_files_.clear();
-  clearPendingExport();
+  pending_export_.reset();
   status_.clear();
   vehicle_ = ap::VehicleType::kUnknown;
 
@@ -423,13 +417,11 @@ void ArdupilotDialog::scanFile() {
   ap::VehicleCollector vehicle;
   ap::walk({file.data(), file.size()}, {&params, &files, &messages, &vehicle});
   params_ = params.take();
-  files_ = files.take();
-  for (ap::EmbeddedFile& embedded : files_) {
-    std::erase_if(embedded.versions, [](const ap::FileVersion& v) { return v.status != ap::FileStatus::kOk; });
-  }
-  std::erase_if(files_, [](const ap::EmbeddedFile& f) { return f.versions.empty(); });
-  for (const ap::EmbeddedFile& embedded : files_) {
-    file_choices_.push_back({embedded.name, ap::defaultVersion(embedded)});
+  for (ap::EmbeddedFile& embedded : files.take()) {
+    std::erase_if(embedded.versions, [](const ap::FileVersion& v) { return !v.hasHead(); });
+    if (const auto chosen = ap::defaultVersion(embedded)) {
+      files_.push_back({std::move(embedded), *chosen});
+    }
   }
   messages_ = messages.take();
   vehicle_ = vehicle.info().type;

@@ -24,22 +24,28 @@ namespace ap = pj_drone::ardupilot;
 
 namespace {
 
+// The version this dialog shows and exports; null if the file has none
+const ap::FileVersion* usedVersion(const ap::EmbeddedFile& file) {
+  const auto index = ap::defaultVersion(file);
+  return index ? &file.versions[*index] : nullptr;
+}
+
 // Why the file cannot be exported, then which version is used
 QString fileDetails(const ap::EmbeddedFile& file) {
-  const ap::FileVersion* version = ap::defaultVersion(file);
+  const auto index = ap::defaultVersion(file);
   QStringList lines;
   if (!ap::isSafeExportName(file.name)) {
     lines << "unsafe file name";
   }
-  if (version == nullptr) {
+  if (!index) {
     lines << "no FILE record has a usable Length";
     return lines.join("\n");
   }
-  if (version->status == ap::FileStatus::kError) {
-    const qulonglong missing = version->next_offset - version->dataSize();
-    lines << QString("the first %1 byte(s) are missing").arg(missing);
+  const ap::FileVersion& version = file.versions[*index];
+  if (!version.hasHead()) {
+    lines << QString("the first %1 byte(s) are missing").arg(static_cast<qulonglong>(version.start_offset));
   }
-  const qulonglong number = static_cast<qulonglong>(version - file.versions.data()) + 1;
+  const qulonglong number = *index + 1;
   const qulonglong count = file.versions.size();
   lines << QString("version %1 of %2 in this log").arg(number).arg(count);
   return lines.join("\n");
@@ -99,9 +105,9 @@ ArdupilotInfoDialog::ArdupilotInfoDialog(
     ftable->setItem(row, 0, nameItem);
 
     // Data is what the log holds; it is less than Size when the head of the file is missing
-    const ap::FileVersion* version = ap::defaultVersion(files[row]);
-    const qulonglong size = version != nullptr ? version->next_offset : 0;
-    const qulonglong dataSize = version != nullptr ? version->dataSize() : 0;
+    const ap::FileVersion* version = usedVersion(files[row]);
+    const qulonglong size = version != nullptr ? version->endOffset() : 0;
+    const qulonglong dataSize = version != nullptr ? version->size : 0;
     ftable->setItem(row, 1, new QTableWidgetItem(QString::number(size) + " bytes"));
     ftable->setItem(row, 2, new QTableWidgetItem(QString::number(dataSize) + " bytes"));
 
@@ -117,7 +123,7 @@ ArdupilotInfoDialog::ArdupilotInfoDialog(
 
   // "Export All" is available when at least one file can be exported
   ui->btnExportAll->setEnabled(std::any_of(files.begin(), files.end(), [](const ap::EmbeddedFile& f) {
-    return ap::canExport(f.name, ap::defaultVersion(f));
+    return ap::canExport(f.name, usedVersion(f));
   }));
 
   connect(ftable, &QTableWidget::itemSelectionChanged, this, [this]() {
@@ -208,7 +214,6 @@ void ArdupilotInfoDialog::onExportAll() {
 void ArdupilotInfoDialog::exportFilesToFolder(const QList<QModelIndex>& rows) {
   // Files flagged "Cannot export" are already explained in the table; skip them.
   std::vector<ap::ExportItem> toExport;
-  std::vector<std::string> names;
   for (const auto& idx : rows) {
     auto* nameItem = ui->tableFiles->item(idx.row(), 0);
     if (!nameItem) {
@@ -221,12 +226,11 @@ void ArdupilotInfoDialog::exportFilesToFolder(const QList<QModelIndex>& rows) {
     }
 
     const ap::EmbeddedFile& file = _embeddedFiles[static_cast<size_t>(ef_idx)];
-    const ap::FileVersion* version = ap::defaultVersion(file);
+    const ap::FileVersion* version = usedVersion(file);
     if (!ap::canExport(file.name, version)) {
       continue;
     }
     toExport.push_back({file.name, version});
-    names.push_back(file.name);
   }
   if (toExport.empty()) {
     QMessageBox::information(this, "Export", "None of the selected files can be exported.");
@@ -240,7 +244,7 @@ void ArdupilotInfoDialog::exportFilesToFolder(const QList<QModelIndex>& rows) {
   const auto dirPath = pathFromQString(dir);
 
   ap::OverwritePolicy policy = ap::OverwritePolicy::kOverwrite;
-  const auto conflicts = ap::findExportConflicts(names, dirPath);
+  const auto conflicts = ap::findExportConflicts(toExport, dirPath);
   if (!conflicts.empty()) {
     constexpr size_t kShown = 8;
     QStringList shown;

@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -12,9 +13,9 @@
 
 namespace pj_drone::ardupilot {
 
-// A suggestion for callers that let nobody choose: the largest kOk version, the latest if several are equally large.
-// Without a kOk version, the one with the most data; nullptr if there is none at all.
-const FileVersion* defaultVersion(const EmbeddedFile& file);
+// Index of the version to use when nobody chooses: the largest one with its head, the latest if several are equally
+// large. If none has its head, the one with the most data; nullopt if there is no version.
+std::optional<size_t> defaultVersion(const EmbeddedFile& file);
 
 // False for a name that could escape the export folder or is invalid on common file systems.
 bool isSafeExportName(std::string_view name);
@@ -22,13 +23,13 @@ bool isSafeExportName(std::string_view name);
 // True if `name` is safe and `version` has its head; false if `version` is null.
 bool canExport(std::string_view name, const FileVersion* version);
 
-// The names that already exist in `dir`.
-std::vector<std::string> findExportConflicts(const std::vector<std::string>& names, const std::filesystem::path& dir);
-
 struct ExportItem {
   std::string name;
-  const FileVersion* version;  // never null; must outlive the export
+  const FileVersion* version;  // never null in an export, and must outlive it
 };
+
+// The names of the items that already exist in `dir`; the versions are not looked at.
+std::vector<std::string> findExportConflicts(const std::vector<ExportItem>& items, const std::filesystem::path& dir);
 
 enum class OverwritePolicy { kOverwrite, kSkipExisting };
 

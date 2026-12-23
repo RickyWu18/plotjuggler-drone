@@ -55,7 +55,7 @@ std::string content(const FileVersion* version, const bb::Bytes& log) {
 }
 
 std::string selectedContent(const EmbeddedFile& file, const bb::Bytes& log) {
-  return content(defaultVersion(file), log);
+  return content(&file.versions.at(defaultVersion(file).value()), log);
 }
 
 }  // namespace
@@ -68,7 +68,7 @@ TEST(FileCollector, AChunkThatContinuesIsAppendedEvenAfterAShortOne) {
   const std::vector<EmbeddedFile> files = collect(log);
   ASSERT_EQ(files.size(), 1u);
   ASSERT_EQ(files[0].versions.size(), 1u);
-  EXPECT_EQ(files[0].versions[0].status, FileStatus::kOk);
+  EXPECT_TRUE(files[0].versions[0].hasHead());
   EXPECT_EQ(content(&files[0].versions[0], log), std::string(64, 'x') + "abcdef");
 }
 
@@ -84,9 +84,10 @@ TEST(FileCollector, VersionsWithDifferentContentAreKeptInLogOrder) {
   ASSERT_EQ(versions.size(), 3u);
   EXPECT_EQ(content(&versions[0], log), "AAAAAAAA");
   EXPECT_EQ(content(&versions[1], log), "BBBB");
-  EXPECT_EQ(versions[2].status, FileStatus::kError);
-  EXPECT_EQ(versions[2].dataSize(), 4u);
-  EXPECT_EQ(versions[2].next_offset, 24u);
+  EXPECT_FALSE(versions[2].hasHead());
+  EXPECT_EQ(versions[2].start_offset, 20u);
+  EXPECT_EQ(versions[2].size, 4u);
+  EXPECT_EQ(versions[2].endOffset(), 24u);
 }
 
 TEST(FileCollector, OnlyTheLatestOfTheVersionsWithTheSameContentIsKept) {
@@ -115,7 +116,7 @@ TEST(FileCollector, AVersionWithoutItsHeadNeverReplacesOneWithTheSameContent) {
   const std::vector<EmbeddedFile> files = collect(log);
   ASSERT_EQ(files.size(), 1u);
   ASSERT_EQ(files[0].versions.size(), 2u);
-  EXPECT_EQ(files[0].versions[0].status, FileStatus::kOk);
+  EXPECT_TRUE(files[0].versions[0].hasHead());
 }
 
 TEST(FileCollector, AJumpInOffsetKeepsThePartBeforeIt) {
@@ -197,7 +198,7 @@ TEST(FileCollector, AnOffsetNearTheLimitDoesNotWrap) {
   const std::vector<EmbeddedFile> files = collect(log);
   ASSERT_EQ(files.size(), 1u);
   ASSERT_EQ(files[0].versions.size(), 2u);
-  EXPECT_EQ(files[0].versions[0].next_offset, 0x100000000u);
+  EXPECT_EQ(files[0].versions[0].endOffset(), 0x100000000u);
 }
 
 TEST(FileCollector, TheDigestIsTheSha256OfTheContentHoweverItIsSplit) {

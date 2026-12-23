@@ -55,10 +55,26 @@ class ArdupilotDialog : public PJ::DialogPluginTyped {
   bool onClicked(std::string_view name) override;
 
  private:
-  std::optional<size_t> viewedFile() const;
-  size_t versionIndex(size_t file) const;
-  void runPendingExport(pj_drone::ardupilot::OverwritePolicy policy);
-  void clearPendingExport();
+  /// An embedded file and the version of it to export.
+  struct FileRow {
+    pj_drone::ardupilot::EmbeddedFile file;  // only versions that have their head, at least one
+    size_t chosen = 0;                       // index into file.versions
+
+    const pj_drone::ardupilot::FileVersion& version() const {
+      return file.versions[chosen];
+    }
+  };
+
+  /// An export waiting for the user to decide what to do about files that already exist in the target folder.
+  struct PendingExport {
+    std::string dir;
+    std::vector<size_t> rows;  // indices into files_
+    std::vector<std::string> conflicts;
+  };
+
+  FileRow* viewedFile();
+  std::vector<pj_drone::ardupilot::ExportItem> exportItems(const std::vector<size_t>& rows) const;
+  void runExport(const PendingExport& pending, pj_drone::ardupilot::OverwritePolicy policy);
   void scanFile();
   void refilterParameters();
   void setModeConfig(const std::string& path);
@@ -80,19 +96,13 @@ class ArdupilotDialog : public PJ::DialogPluginTyped {
   pj_drone::ardupilot::VehicleType vehicle_ = pj_drone::ardupilot::VehicleType::kUnknown;  // of the scanned log
 
   std::vector<pj_drone::ardupilot::Parameter> params_;
-  std::vector<pj_drone::ardupilot::EmbeddedFile> files_;  // only versions, and files, whose chunks are usable
-  // The version of each of files_ to export, same order.
-  std::vector<pj_drone::ardupilot::ExportItem> file_choices_;
+  std::vector<FileRow> files_;
   std::vector<pj_drone::ardupilot::LogMessage> messages_;
 
   std::string filter_text_;
   std::vector<pj_drone::ardupilot::Parameter> visible_params_;  // filtered + sorted by name
   std::vector<std::string> selected_files_;
-
-  // An export waiting for the user to decide what to do about files that already exist in the target folder.
-  std::vector<std::string> pending_names_;
-  std::vector<std::string> pending_conflicts_;
-  std::string pending_dir_;
+  std::optional<PendingExport> pending_export_;
 };
 
 }  // namespace ardupilot_detail

@@ -334,7 +334,7 @@ TEST(Collectors, EmbeddedFilesAreIndexedByWhereTheirContentLiesInTheLog) {
   const EmbeddedFile& a = files[0];
   EXPECT_EQ(a.name, "a.txt");
   ASSERT_EQ(a.versions.size(), 1u);
-  EXPECT_EQ(a.versions[0].dataSize(), 12u);
+  EXPECT_EQ(a.versions[0].size, 12u);
   EXPECT_EQ(a.versions[0].sha256.size(), 64u);
 
   std::string content;
@@ -344,7 +344,7 @@ TEST(Collectors, EmbeddedFilesAreIndexedByWhereTheirContentLiesInTheLog) {
   EXPECT_EQ(content, "Hello, world");
 }
 
-TEST(Collectors, AFileWithoutItsHeadIsMarkedAsAnError) {
+TEST(Collectors, AFileWithoutItsHeadIsRecognized) {
   bb::Bytes log;
   defineAll(log);
   file(log, "a.txt", 10, "def");
@@ -353,7 +353,7 @@ TEST(Collectors, AFileWithoutItsHeadIsMarkedAsAnError) {
   const std::vector<EmbeddedFile> files = collector.take();
   ASSERT_EQ(files.size(), 1u);
   ASSERT_EQ(files[0].versions.size(), 1u);
-  EXPECT_EQ(files[0].versions[0].status, FileStatus::kError);
+  EXPECT_FALSE(files[0].versions[0].hasHead());
 }
 
 // ---- Collectors next to a decode ----

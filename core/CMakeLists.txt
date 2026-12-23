@@ -117,6 +117,7 @@ if(PJ_BUILD_TESTS)
     tests/ardupilot/tools/mode_tools_test.cpp
     tests/ardupilot/tools/parameter_tools_test.cpp
     tests/ardupilot/walk/walk_test.cpp
+    tests/exclusive_file_test.cpp
     tests/mavlink_decoder_test.cpp
     tests/serial_ports_test.cpp
     tests/sha256_test.cpp)
