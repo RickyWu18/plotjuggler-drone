@@ -61,6 +61,7 @@ add_library(pj_drone_core STATIC
   src/ardupilot/walk/walk.cpp
   ${PJ_MODE_TABLES_INC}
   ${PJ_LOG_MESSAGES_INC}
+  src/io/exclusive_file.cpp
   src/io/mapped_file.cpp
   src/io/serial_ports.cpp
   src/util/sha256.cpp

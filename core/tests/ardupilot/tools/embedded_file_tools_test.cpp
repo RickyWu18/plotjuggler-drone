@@ -54,6 +54,14 @@ std::vector<EmbeddedFile> scanFiles(const std::vector<uint8_t>& log) {
   return files.take();
 }
 
+std::vector<ExportItem> defaultItems(const std::vector<EmbeddedFile>& files) {
+  std::vector<ExportItem> items;
+  for (const EmbeddedFile& file : files) {
+    items.push_back({file.name, defaultVersion(file)});
+  }
+  return items;
+}
+
 void writeBytes(const fs::path& path, const std::vector<uint8_t>& bytes) {
   std::ofstream out(path, std::ios::binary);
   out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -94,17 +102,16 @@ class ExportFixtureNew : public ::testing::Test {
 
 TEST_F(ExportFixtureNew, ExportKeepsSubdirectories) {
   const auto files = scan({{"@SYS/crash.bin", "abc"}});
-  const auto result = exportEmbeddedFiles(log_path, {&files[0]}, root / "out", OverwritePolicy::kOverwrite);
+  const auto result = exportEmbeddedFiles(log_path, defaultItems(files), root / "out", OverwritePolicy::kOverwrite);
   EXPECT_EQ(result.exported, 1U);
   EXPECT_TRUE(result.failed.empty());
   EXPECT_EQ(readAll(root / "out" / "@SYS" / "crash.bin"), "abc");
   EXPECT_FALSE(fs::exists(root / "out" / "@SYS" / "crash.bin.part"));
 }
 
-TEST(EmbeddedFileToolsNew, ResolveExportPathRejectsUnsafeNames) {
-  const auto dir = fs::temp_directory_path() / "pj_drone_ardupilot_resolve_test";
-  EXPECT_TRUE(resolveExportPath(dir, "@SYS/a.txt").has_value());
-  EXPECT_TRUE(resolveExportPath(dir, "plain.bin").has_value());
+TEST(EmbeddedFileToolsNew, IsSafeExportNameRejectsUnsafeNames) {
+  EXPECT_TRUE(isSafeExportName("@SYS/a.txt"));
+  EXPECT_TRUE(isSafeExportName("plain.bin"));
 
   for (const char* bad :
        {"",
@@ -130,19 +137,15 @@ TEST(EmbeddedFileToolsNew, ResolveExportPathRejectsUnsafeNames) {
         "a?b",
         "a*b",
         "tab\there"}) {
-    EXPECT_FALSE(resolveExportPath(dir, bad).has_value()) << bad;
+    EXPECT_FALSE(isSafeExportName(bad)) << bad;
   }
-  EXPECT_FALSE(resolveExportPath(dir, std::filesystem::absolute("evil_abs.bin").string()).has_value());
-  EXPECT_FALSE(resolveExportPath(dir, std::string("nul\0x", 5)).has_value());
+  EXPECT_FALSE(isSafeExportName(fs::absolute("evil_abs.bin").string()));
+  EXPECT_FALSE(isSafeExportName(std::string("nul\0x", 5)));
 }
 
 TEST_F(ExportFixtureNew, UnsafeNameIsReportedAndNothingEscapes) {
   const auto files = scan({{"../evil.bin", "x"}, {"ok.bin", "y"}});
-  std::vector<const EmbeddedFile*> ptrs;
-  for (const auto& f : files) {
-    ptrs.push_back(&f);
-  }
-  const auto result = exportEmbeddedFiles(log_path, ptrs, root / "out", OverwritePolicy::kOverwrite);
+  const auto result = exportEmbeddedFiles(log_path, defaultItems(files), root / "out", OverwritePolicy::kOverwrite);
   EXPECT_EQ(result.exported, 1U);
   ASSERT_EQ(result.failed.size(), 1U);
   EXPECT_EQ(result.failed[0].name, "../evil.bin");
@@ -153,14 +156,15 @@ TEST_F(ExportFixtureNew, ExistingFileIsOverwrittenOrSkippedAccordingToPolicy) {
   const auto files = scan({{"a.bin", "new"}});
   writeBytes(root / "out" / "a.bin", {'o', 'l', 'd'});
 
-  EXPECT_EQ(findExportConflicts({&files[0]}, root / "out"), std::vector<std::string>{"a.bin"});
+  EXPECT_EQ(
+      findExportConflicts({"a.bin", "new.bin", "../flight.bin"}, root / "out"), std::vector<std::string>{"a.bin"});
 
-  auto skipped = exportEmbeddedFiles(log_path, {&files[0]}, root / "out", OverwritePolicy::kSkipExisting);
+  auto skipped = exportEmbeddedFiles(log_path, defaultItems(files), root / "out", OverwritePolicy::kSkipExisting);
   EXPECT_EQ(skipped.exported, 0U);
   EXPECT_EQ(skipped.skipped, std::vector<std::string>{"a.bin"});
   EXPECT_EQ(readAll(root / "out" / "a.bin"), "old");
 
-  auto overwritten = exportEmbeddedFiles(log_path, {&files[0]}, root / "out", OverwritePolicy::kOverwrite);
+  auto overwritten = exportEmbeddedFiles(log_path, defaultItems(files), root / "out", OverwritePolicy::kOverwrite);
   EXPECT_EQ(overwritten.exported, 1U);
   EXPECT_EQ(readAll(root / "out" / "a.bin"), "new");
 }
@@ -169,7 +173,7 @@ TEST_F(ExportFixtureNew, ExistingPartFileOfTheUserIsLeftAlone) {
   const auto files = scan({{"a.bin", "data"}});
   writeBytes(root / "out" / "a.bin.part", {'m', 'i', 'n', 'e'});
 
-  const auto result = exportEmbeddedFiles(log_path, {&files[0]}, root / "out", OverwritePolicy::kOverwrite);
+  const auto result = exportEmbeddedFiles(log_path, defaultItems(files), root / "out", OverwritePolicy::kOverwrite);
   EXPECT_EQ(result.exported, 1U);
   EXPECT_EQ(readAll(root / "out" / "a.bin"), "data");
   EXPECT_EQ(readAll(root / "out" / "a.bin.part"), "mine");
@@ -180,7 +184,7 @@ TEST_F(ExportFixtureNew, ChangedLogIsRefused) {
   const auto files = scan({{"a.bin", "first"}});
   writeBytes(log_path, buildLog({{"a.bin", "other"}}));  // same name, different content
 
-  const auto result = exportEmbeddedFiles(log_path, {&files[0]}, root / "out", OverwritePolicy::kOverwrite);
+  const auto result = exportEmbeddedFiles(log_path, defaultItems(files), root / "out", OverwritePolicy::kOverwrite);
   EXPECT_EQ(result.exported, 0U);
   ASSERT_EQ(result.failed.size(), 1U);
   EXPECT_FALSE(fs::exists(root / "out" / "a.bin"));
@@ -194,7 +198,7 @@ TEST_F(ExportFixtureNew, TruncatedLogIsRefusedWithoutReadingPastTheEnd) {
   log.resize(log.size() - 62);
   writeBytes(log_path, log);
 
-  const auto result = exportEmbeddedFiles(log_path, {&files[0], &files[1]}, root / "out", OverwritePolicy::kOverwrite);
+  const auto result = exportEmbeddedFiles(log_path, defaultItems(files), root / "out", OverwritePolicy::kOverwrite);
   EXPECT_EQ(result.exported, 1U);
   ASSERT_EQ(result.failed.size(), 1U);
   EXPECT_EQ(result.failed[0].name, "b.bin");
@@ -208,7 +212,7 @@ TEST_F(ExportFixtureNew, ChunksAreCheckedAtTheirScannedPositionsNotFoundAgain) {
   log.insert(log.begin(), 0);  // same records, but every recorded position now points one byte too early
   writeBytes(log_path, log);
 
-  const auto result = exportEmbeddedFiles(log_path, {&files[0]}, root / "out", OverwritePolicy::kOverwrite);
+  const auto result = exportEmbeddedFiles(log_path, defaultItems(files), root / "out", OverwritePolicy::kOverwrite);
   EXPECT_EQ(result.exported, 0U);
   EXPECT_EQ(result.failed.size(), 1U);
   EXPECT_FALSE(fs::exists(root / "out" / "a.bin"));
@@ -216,23 +220,23 @@ TEST_F(ExportFixtureNew, ChunksAreCheckedAtTheirScannedPositionsNotFoundAgain) {
 
 TEST_F(ExportFixtureNew, UnsetDigestNeverMatchesAnOutOfRangeChunk) {
   auto files = scan({{"a.bin", "abc"}});
-  files[0].sha256.clear();  // an unset digest must not equal the empty "chunk outside the log" result
-  files[0].chunks[0].log_pos = size_t{1} << 30;
-  const auto result = exportEmbeddedFiles(log_path, {&files[0]}, root / "out", OverwritePolicy::kOverwrite);
+  FileVersion& version = files[0].versions.at(0);
+  version.sha256.clear();  // an unset digest must not equal the empty "chunk outside the log" result
+  version.chunks[0].log_pos = size_t{1} << 30;
+  const auto result = exportEmbeddedFiles(log_path, defaultItems(files), root / "out", OverwritePolicy::kOverwrite);
   EXPECT_EQ(result.exported, 0U);
   EXPECT_EQ(result.failed.size(), 1U);
 }
 
-TEST_F(ExportFixtureNew, FileWithMissingChunksIsNotExported) {
+TEST_F(ExportFixtureNew, FileWithoutItsHeadIsNotExported) {
   auto log = buildLog({});
-  putChunk(log, "gap.bin", 0, "aaaa");
-  putChunk(log, "gap.bin", 100, "bbbb");  // bytes 4..100 were never logged
+  putChunk(log, "gap.bin", 100, "bbbb");  // bytes 0..100 were never logged
   putChunk(log, "ok.bin", 0, "fine");
   writeBytes(log_path, log);
   const auto files = scanFiles(log);
   ASSERT_EQ(files.size(), 2U);
 
-  const auto result = exportEmbeddedFiles(log_path, {&files[0], &files[1]}, root / "out", OverwritePolicy::kOverwrite);
+  const auto result = exportEmbeddedFiles(log_path, defaultItems(files), root / "out", OverwritePolicy::kOverwrite);
   EXPECT_EQ(result.exported, 1U);
   ASSERT_EQ(result.failed.size(), 1U);
   EXPECT_EQ(result.failed[0].name, "gap.bin");
@@ -241,38 +245,48 @@ TEST_F(ExportFixtureNew, FileWithMissingChunksIsNotExported) {
   EXPECT_EQ(readAll(root / "out" / "ok.bin"), "fine");
 }
 
-TEST(EmbeddedFileToolsNew, CheckEmbeddedFileClassifiesFiles) {
-  EmbeddedFile file;
-  file.name = "@SYS/ok.txt";
-  file.size = file.estimated_size = file.covered_bytes = 10;
-  EXPECT_EQ(checkEmbeddedFile(file).status, FileStatus::kOk);
-
-  auto overlapping = file;
-  overlapping.overlap_bytes = 2;
-  EXPECT_EQ(checkEmbeddedFile(overlapping).status, FileStatus::kWarning);
-
-  auto mismatched = file;
-  mismatched.estimated_size = 20;
-  EXPECT_EQ(checkEmbeddedFile(mismatched).status, FileStatus::kWarning);
-
-  auto gappy = file;
-  gappy.gap_bytes = 4;
-  gappy.overlap_bytes = 2;
-  const auto gappy_check = checkEmbeddedFile(gappy);
-  EXPECT_EQ(gappy_check.status, FileStatus::kCannotExport);
-  EXPECT_EQ(gappy_check.details.size(), 2U);  // the blocking finding and the warning
-
-  auto unsafe = file;
-  unsafe.name = "../evil.txt";
-  EXPECT_EQ(checkEmbeddedFile(unsafe).status, FileStatus::kCannotExport);
+TEST_F(ExportFixtureNew, ExactlyTheRequestedVersionIsExported) {
+  const std::vector<std::string> contents = {"first", "the longest", "last"};
+  const auto files = scan({{"a.bin", contents[0]}, {"a.bin", contents[1]}, {"a.bin", contents[2]}});
+  ASSERT_EQ(files.size(), 1U);
+  ASSERT_EQ(files[0].versions.size(), contents.size());
+  for (size_t i = 0; i < contents.size(); i++) {
+    const auto result = exportEmbeddedFiles(
+        log_path, {{files[0].name, &files[0].versions[i]}}, root / "out", OverwritePolicy::kOverwrite);
+    EXPECT_EQ(result.exported, 1U);
+    EXPECT_EQ(readAll(root / "out" / "a.bin"), contents[i]);
+  }
 }
 
-TEST_F(ExportFixtureNew, SizeMismatchIsReportedAsWarning) {
-  auto files = scan({{"a.bin", "abc"}});
-  EXPECT_TRUE(embeddedFileWarnings(files[0]).empty());
+TEST(EmbeddedFileToolsNew, CanExportNeedsASafeNameAndAVersionWithItsHead) {
+  FileVersion whole;
+  whole.status = FileStatus::kOk;
+  FileVersion headless;
+  headless.status = FileStatus::kError;
+  EXPECT_TRUE(canExport("@SYS/a.txt", &whole));
+  EXPECT_FALSE(canExport("../a.txt", &whole));
+  EXPECT_FALSE(canExport("@SYS/a.txt", &headless));
+  EXPECT_FALSE(canExport("@SYS/a.txt", nullptr));
+}
 
-  files[0].estimated_size = 10;  // as if the FILE offsets promised more than the chunks delivered
-  EXPECT_EQ(embeddedFileWarnings(files[0]).size(), 1U);
+TEST(EmbeddedFileToolsNew, DefaultVersionPrefersAHeadThenTheMostDataThenTheLatest) {
+  const auto version = [](uint32_t start, uint8_t size) {
+    FileVersion v;
+    v.status = start == 0 ? FileStatus::kOk : FileStatus::kError;
+    v.next_offset = uint64_t{start} + size;
+    v.chunks = {{0, size}};
+    return v;
+  };
+  const auto selected = [](const std::vector<FileVersion>& versions) {
+    const EmbeddedFile file{"a.bin", versions};
+    return defaultVersion(file) - file.versions.data();
+  };
+  EXPECT_EQ(defaultVersion(EmbeddedFile{}), nullptr);
+  EXPECT_EQ(selected({version(0, 1), version(0, 3), version(0, 2)}), 1);
+  EXPECT_EQ(selected({version(0, 3), version(0, 3)}), 1);
+  EXPECT_EQ(selected({version(0, 1), version(8, 9)}), 0);
+  EXPECT_EQ(selected({version(8, 9), version(0, 1)}), 1);
+  EXPECT_EQ(selected({version(8, 4), version(100, 1)}), 0);  // the second ends further out, but holds less data
 }
 
 TEST(EmbeddedFileToolsNew, ScannedNamesEscapeNonPrintableBytesAndPercent) {
@@ -289,28 +303,53 @@ TEST(EmbeddedFileToolsNew, ScannedNamesEscapeNonPrintableBytesAndPercent) {
 TEST_F(ExportFixtureNew, ScannedNamesAreSanitizedAndExportedUnderTheSanitizedName) {
   const auto files = scan({{"bad\xFF.bin", "x"}, {"50%.bin", "y"}});
   ASSERT_EQ(files.size(), 2U);
-  EXPECT_EQ(files[0].name, "50%25.bin");
-  EXPECT_EQ(files[0].raw_name, "50%.bin");
+  EXPECT_EQ(files[0].name, "50%.bin");
   EXPECT_EQ(files[1].name, "bad%FF.bin");
-  EXPECT_EQ(files[1].raw_name, "bad\xFF.bin");
-  // Displayed names are pure printable ASCII, so they can always be serialized as JSON / UTF-8.
-  for (const auto& f : files) {
-    for (const char ch : f.name) {
-      EXPECT_TRUE(ch >= 0x20 && ch <= 0x7E);
-    }
-  }
-
-  const auto result = exportEmbeddedFiles(log_path, {&files[0], &files[1]}, root / "out", OverwritePolicy::kOverwrite);
+  const auto result = exportEmbeddedFiles(log_path, defaultItems(files), root / "out", OverwritePolicy::kOverwrite);
   EXPECT_EQ(result.exported, 2U);
   EXPECT_TRUE(result.failed.empty());
-  EXPECT_EQ(readAll(root / "out" / "50%25.bin"), "y");
+  EXPECT_EQ(readAll(root / "out" / "50%.bin"), "y");
   EXPECT_EQ(readAll(root / "out" / "bad%FF.bin"), "x");
+}
+
+TEST(EmbeddedFileToolsNew, ScannedNamesKeepValidUtf8AndEscapeTheRest) {
+  const std::vector<std::pair<std::string, std::string>> cases = {
+      {"\xE4\xB8\xAD\xE6\x96\x87.lua", "\xE4\xB8\xAD\xE6\x96\x87.lua"},  // two Chinese characters
+      {"\xF0\x9F\x9A\x81", "\xF0\x9F\x9A\x81"},
+      {"cut\xE4\xB8", "cut%E4%B8"},            // truncated by the 16-byte field
+      {"o\xC0\xAF", "o%C0%AF"},                // overlong
+      {"s\xED\xA0\x80", "s%ED%A0%80"},         // surrogate
+      {"h\xF4\x90\x80\x80", "h%F4%90%80%80"},  // above U+10FFFF
+      {"c\xC2\x85", "c%C2%85"},                // C1 control
+  };
+  for (const auto& [raw, expected] : cases) {
+    const auto files = scanFiles(buildLog({{raw, "x"}}));
+    ASSERT_EQ(files.size(), 1U);
+    EXPECT_EQ(files[0].name, expected);
+  }
+}
+
+TEST_F(ExportFixtureNew, AUtf8NameIsWrittenUnderThatName) {
+  const auto files = scan({{"\xE4\xB8\xAD.lua", "x"}});
+  const auto result = exportEmbeddedFiles(log_path, defaultItems(files), root / "out", OverwritePolicy::kOverwrite);
+  EXPECT_EQ(result.exported, 1U);
+  EXPECT_EQ(readAll(root / "out" / fs::path(L"\u4E2D.lua")), "x");
+}
+
+// Whether U+00C9 and U+00E9 name one file is up to the file system: either both exist or one is reported.
+TEST_F(ExportFixtureNew, NamesTheFileSystemFoldsNeverOverwriteEachOtherSilently) {
+  const auto files = scan({{"\xC3\x89.bin", "upper"}, {"\xC3\xA9.bin", "lower"}});
+  ASSERT_EQ(files.size(), 2U);
+  const auto result = exportEmbeddedFiles(log_path, defaultItems(files), root / "out", OverwritePolicy::kOverwrite);
+  const auto on_disk = std::distance(fs::directory_iterator(root / "out"), fs::directory_iterator());
+  EXPECT_EQ(result.exported, static_cast<size_t>(on_disk));
+  EXPECT_EQ(result.exported + result.failed.size(), 2U);
 }
 
 TEST_F(ExportFixtureNew, ChangedContentUnderAnUnprintableNameIsRefused) {
   const auto files = scan({{"a\xFF.bin", "first"}});
   writeBytes(log_path, buildLog({{"a\xFF.bin", "other"}}));
-  const auto result = exportEmbeddedFiles(log_path, {&files[0]}, root / "out", OverwritePolicy::kOverwrite);
+  const auto result = exportEmbeddedFiles(log_path, defaultItems(files), root / "out", OverwritePolicy::kOverwrite);
   EXPECT_EQ(result.exported, 0U);
   EXPECT_EQ(result.failed.size(), 1U);
 }
@@ -319,11 +358,7 @@ TEST_F(ExportFixtureNew, FilesWithTheSameTargetPathAreReportedNotOverwritten) {
   // Both separators split path components, so these two different names resolve to one target.
   const auto files = scan({{"dir/x.bin", "one"}, {"dir\\x.bin", "two"}, {"ok.bin", "fine"}});
   ASSERT_EQ(files.size(), 3U);
-  std::vector<const EmbeddedFile*> ptrs;
-  for (const auto& f : files) {
-    ptrs.push_back(&f);
-  }
-  const auto result = exportEmbeddedFiles(log_path, ptrs, root / "out", OverwritePolicy::kOverwrite);
+  const auto result = exportEmbeddedFiles(log_path, defaultItems(files), root / "out", OverwritePolicy::kOverwrite);
   EXPECT_EQ(result.exported, 1U);
   EXPECT_EQ(result.failed.size(), 2U);
   EXPECT_FALSE(fs::exists(root / "out" / "dir" / "x.bin"));

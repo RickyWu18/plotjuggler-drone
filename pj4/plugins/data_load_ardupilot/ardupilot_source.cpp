@@ -20,6 +20,7 @@
 #include "pj_drone_core/ardupilot/decode.hpp"
 #include "pj_drone_core/ardupilot/prescan.hpp"
 #include "pj_drone_core/io/mapped_file.hpp"
+#include "pj_drone_core/io/utf8_path.hpp"
 
 namespace {
 
@@ -59,7 +60,7 @@ class ArdupilotSource : public PJ::FileSourceBase {
 
     pj_drone::io::MappedFile file;
     std::string error;
-    if (!file.open(std::filesystem::path(std::u8string(filepath_.begin(), filepath_.end())), &error)) {
+    if (!file.open(pj_drone::io::pathFromUtf8(filepath_), &error)) {
       return PJ::unexpected("ArduPilot: " + error + ": " + filepath_);
     }
     if (file.size() == 0) {

@@ -3,21 +3,25 @@
 #include "pj_drone_core/ardupilot/tools/embedded_file_tools.hpp"
 
 #include <algorithm>
-#include <cctype>
-#include <fstream>
+#include <cstdio>
 #include <map>
+#include <optional>
 #include <utility>
 
+#include "pj_drone_core/io/exclusive_file.hpp"
 #include "pj_drone_core/io/mapped_file.hpp"
+#include "pj_drone_core/io/utf8_path.hpp"
 
 namespace pj_drone::ardupilot {
 
 namespace {
 
+// ASCII only: names are UTF-8, which a locale-dependent tolower() would corrupt.
 std::string toLower(std::string_view s) {
   std::string out(s);
-  std::transform(
-      out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  std::transform(out.begin(), out.end(), out.begin(), [](char c) {
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+  });
   return out;
 }
 
@@ -54,14 +58,6 @@ bool isSafeComponent(const std::string& c) {
   return !isReservedDeviceName(c);
 }
 
-std::filesystem::path pathFromUtf8(std::string_view s) {
-#if defined(__cpp_char8_t) && defined(__cpp_lib_char8_t)
-  return std::filesystem::path(std::u8string(s.begin(), s.end()));
-#else
-  return std::filesystem::u8path(s.begin(), s.end());  // C++17: no char8_t; u8path is deprecated only from C++20
-#endif
-}
-
 std::optional<std::filesystem::path> safeRelativePath(std::string_view name) {
   if (name.empty() || name.size() > kMaxNameLength || name.front() == '/' || name.front() == '\\') {
     return std::nullopt;
@@ -79,67 +75,13 @@ std::optional<std::filesystem::path> safeRelativePath(std::string_view name) {
     if (!isSafeComponent(component)) {
       return std::nullopt;
     }
-    relative /= pathFromUtf8(component);
+    relative /= io::pathFromUtf8(component);
     start = end + 1;
   }
   return relative;
 }
 
-std::string collisionKey(const std::filesystem::path& path) {
-  std::string key = path.generic_string();
-#ifdef _WIN32
-  key = toLower(key);
-#endif
-  return key;
-}
-
-}  // namespace
-
-bool streamEmbeddedFile(
-    const EmbeddedFile& file, const uint8_t* log, size_t log_length,
-    const std::function<bool(const uint8_t*, size_t)>& write) {
-  EmbeddedFile layout_copy = file;
-  for (const FileSegment& seg : layoutEmbeddedFile(layout_copy)) {
-    if (seg.is_gap || seg.log_pos > log_length || seg.length > log_length - seg.log_pos ||
-        !write(log + seg.log_pos, static_cast<size_t>(seg.length))) {
-      return false;
-    }
-  }
-  return true;
-}
-
-std::vector<std::string> embeddedFileWarnings(const EmbeddedFile& file) {
-  std::vector<std::string> out;
-  if (file.estimated_size != file.size) {
-    out.push_back(
-        "declared size " + std::to_string(file.estimated_size) + " bytes (from FILE offsets) but " +
-        std::to_string(file.size) + " bytes assembled");
-  }
-  if (file.overlap_bytes > 0) {
-    out.push_back(std::to_string(file.overlap_bytes) + " byte(s) provided by several chunks, the later one is used");
-  }
-  return out;
-}
-
-FileCheck checkEmbeddedFile(const EmbeddedFile& file) {
-  FileCheck check;
-  if (!safeRelativePath(file.name)) {
-    check.details.push_back("unsafe file name");
-  }
-  if (file.gap_bytes > 0) {
-    check.details.push_back(std::to_string(file.gap_bytes) + " byte(s) missing between chunks, file is incomplete");
-  }
-  if (!check.details.empty()) {
-    check.status = FileStatus::kCannotExport;
-  }
-  const auto warnings = embeddedFileWarnings(file);
-  if (check.status == FileStatus::kOk && !warnings.empty()) {
-    check.status = FileStatus::kWarning;
-  }
-  check.details.insert(check.details.end(), warnings.begin(), warnings.end());
-  return check;
-}
-
+// `name` comes from the log and is untrusted: nullopt if it is not safe or a symlink leads out of `dir`.
 std::optional<std::filesystem::path> resolveExportPath(const std::filesystem::path& dir, std::string_view name) {
   const auto relative = safeRelativePath(name);
   if (!relative) {
@@ -164,142 +106,174 @@ std::optional<std::filesystem::path> resolveExportPath(const std::filesystem::pa
   return target;
 }
 
-std::vector<std::string> findExportConflicts(
-    const std::vector<const EmbeddedFile*>& files, const std::filesystem::path& dir) {
-  std::vector<std::string> conflicts;
-  for (const EmbeddedFile* file : files) {
-    if (file == nullptr) {
-      continue;
+std::string collisionKey(const std::filesystem::path& path) {
+  const auto utf8 = path.generic_u8string();  // generic_string() throws on characters outside the Windows code page
+  std::string key(utf8.begin(), utf8.end());
+#ifdef _WIN32
+  key = toLower(key);
+#endif
+  return key;
+}
+
+}  // namespace
+
+const FileVersion* defaultVersion(const EmbeddedFile& file) {
+  const FileVersion* best = nullptr;
+  uint64_t best_size = 0;
+  for (const FileVersion& version : file.versions) {
+    const uint64_t size = version.dataSize();
+    const bool same_status = best != nullptr && version.status == best->status;
+    if (best == nullptr || (same_status ? size >= best_size : version.status == FileStatus::kOk)) {
+      best = &version;
+      best_size = size;
     }
-    const auto path = resolveExportPath(dir, file->name);
+  }
+  return best;
+}
+
+bool isSafeExportName(std::string_view name) {
+  return safeRelativePath(name).has_value();
+}
+
+bool canExport(std::string_view name, const FileVersion* version) {
+  return version != nullptr && version->status == FileStatus::kOk && isSafeExportName(name);
+}
+
+std::vector<std::string> findExportConflicts(const std::vector<std::string>& names, const std::filesystem::path& dir) {
+  std::vector<std::string> conflicts;
+  for (const std::string& name : names) {
+    const auto path = resolveExportPath(dir, name);
     std::error_code ec;
     if (path && std::filesystem::exists(std::filesystem::symlink_status(*path, ec))) {
-      conflicts.push_back(file->name);
+      conflicts.push_back(name);
     }
   }
   return conflicts;
 }
 
 ExportResult exportEmbeddedFiles(
-    const std::filesystem::path& log_path, const std::vector<const EmbeddedFile*>& files,
-    const std::filesystem::path& dir, OverwritePolicy policy) {
+    const std::filesystem::path& log_path, const std::vector<ExportItem>& items, const std::filesystem::path& dir,
+    OverwritePolicy policy) {
   ExportResult result;
-  const auto fail = [&result](const EmbeddedFile& file, std::string reason) {
-    result.failed.push_back({file.name, std::move(reason)});
+  const auto fail = [&result](const ExportItem& item, std::string reason) {
+    result.failed.push_back({item.name, std::move(reason)});
   };
 
   // "a/b" and "a\b" resolve to the same target; writing neither beats silently keeping one.
   std::map<std::string, size_t> target_uses;
-  for (const EmbeddedFile* file : files) {
-    if (const auto target = file ? resolveExportPath(dir, file->name) : std::nullopt) {
+  for (const ExportItem& item : items) {
+    if (const auto target = resolveExportPath(dir, item.name)) {
       target_uses[collisionKey(*target)]++;
     }
   }
 
+  std::vector<std::filesystem::path> written;
   io::MappedFile log;
   std::string open_error;
   const bool opened = log.open(log_path, &open_error);
 
-  for (const EmbeddedFile* requested : files) {
-    if (requested == nullptr) {
-      continue;
-    }
+  for (const ExportItem& item : items) {
     if (!opened) {
-      fail(*requested, "cannot read log: " + open_error);
+      fail(item, "cannot read log: " + open_error);
       continue;
     }
+    if (item.version->status == FileStatus::kError) {
+      fail(item, "the start of the file is missing");
+      continue;
+    }
+
     // An empty digest (chunk outside a shortened log) must not match an unset stored digest.
     const auto matches_scan = [&] {
-      const std::string digest = embeddedFileDigest(*requested, log.data(), log.size());
-      return !digest.empty() && digest == requested->sha256;
+      const std::string digest = fileVersionDigest(*item.version, log.data(), log.size());
+      return !digest.empty() && digest == item.version->sha256;
     };
     if (!matches_scan()) {
-      fail(*requested, "log changed since it was scanned");
+      fail(item, "log changed since it was scanned");
       continue;
     }
 
-    if (requested->gap_bytes > 0) {
-      fail(*requested, std::to_string(requested->gap_bytes) + " byte(s) missing between chunks, file is incomplete");
-      continue;
-    }
-
-    const auto path = resolveExportPath(dir, requested->name);
+    const auto path = resolveExportPath(dir, item.name);
     if (!path) {
-      fail(*requested, "unsafe file name");
+      fail(item, "unsafe file name");
       continue;
     }
     if (target_uses[collisionKey(*path)] > 1) {
-      fail(*requested, "another file in this export has the same target path");
+      fail(item, "another file in this export has the same target path");
       continue;
     }
     std::error_code ec;
     const auto existing = std::filesystem::symlink_status(*path, ec);
     const bool exists = std::filesystem::exists(existing);
     if (exists && !std::filesystem::is_regular_file(existing)) {
-      fail(*requested, "target exists and is not a regular file");
+      fail(item, "target exists and is not a regular file");
+      continue;
+    }
+    // The file system may fold names that collisionKey() keeps apart, such as non-ASCII letter case.
+    const auto is_target = [&path, &ec](const std::filesystem::path& other) {
+      return std::filesystem::equivalent(*path, other, ec);
+    };
+    if (exists && std::any_of(written.begin(), written.end(), is_target)) {
+      fail(item, "another file in this export has the same target path");
       continue;
     }
     if (exists && policy == OverwritePolicy::kSkipExisting) {
-      result.skipped.push_back(requested->name);
+      result.skipped.push_back(item.name);
       continue;
     }
 
     std::filesystem::create_directories(path->parent_path(), ec);
     if (ec) {
-      fail(*requested, "cannot create directory");
+      fail(item, "cannot create directory");
       continue;
     }
 
-    // Never clobber an existing user file with the temporary.
+    // Exclusive creation: never write into an existing file or through a link planted at the temporary name.
     auto part = *path;
     part += ".part";
-    for (int n = 1; std::filesystem::exists(std::filesystem::symlink_status(part, ec)) && n < 1000; n++) {
+    std::FILE* out = io::createExclusive(part);
+    for (int n = 1; out == nullptr && n < 1000 && std::filesystem::exists(std::filesystem::symlink_status(part, ec));
+         n++) {
       part = *path;
       part += "." + std::to_string(n) + ".part";
+      out = io::createExclusive(part);
     }
-    if (std::filesystem::exists(std::filesystem::symlink_status(part, ec))) {
-      fail(*requested, "no free temporary file name");
+    if (out == nullptr) {
+      fail(item, "could not create temporary file");
       continue;
     }
-    bool wrote = false;
-    {
-      std::ofstream out(part, std::ios::binary | std::ios::trunc);
-      wrote = out.good() && streamEmbeddedFile(*requested, log.data(), log.size(), [&out](const uint8_t* p, size_t n) {
-                out.write(reinterpret_cast<const char*>(p), static_cast<std::streamsize>(n));
-                return out.good();
-              });
-      out.close();
-      wrote = wrote && !out.fail();
-    }
+    // matches_scan() has checked that every chunk lies inside the log.
+    const std::vector<FileChunk>& chunks = item.version->chunks;
+    bool wrote = std::all_of(chunks.begin(), chunks.end(), [&log, out](const FileChunk& c) {
+      return std::fwrite(log.data() + c.log_pos, 1, c.length, out) == c.length;
+    });
+    wrote = std::fclose(out) == 0 && wrote;
     if (!wrote) {
       std::filesystem::remove(part, ec);
-      fail(*requested, "could not write file");
+      fail(item, "could not write file");
       continue;
     }
     // The log may have been modified under the mapping while we wrote.
     if (!matches_scan()) {
       std::filesystem::remove(part, ec);
-      fail(*requested, "log changed while exporting");
+      fail(item, "log changed while exporting");
       continue;
     }
     // A file may have appeared since the check above.
     if (policy == OverwritePolicy::kSkipExisting &&
         std::filesystem::exists(std::filesystem::symlink_status(*path, ec))) {
       std::filesystem::remove(part, ec);
-      result.skipped.push_back(requested->name);
+      result.skipped.push_back(item.name);
       continue;
     }
     std::filesystem::rename(part, *path, ec);
     if (ec) {
       std::filesystem::remove(part, ec);
-      fail(*requested, "could not move file into place");
+      fail(item, "could not move file into place");
       continue;
     }
 
+    written.push_back(*path);
     result.exported++;
-    for (const auto& warning : embeddedFileWarnings(*requested)) {
-      result.warnings.push_back(requested->name + ": " + warning);
-    }
   }
   return result;
 }

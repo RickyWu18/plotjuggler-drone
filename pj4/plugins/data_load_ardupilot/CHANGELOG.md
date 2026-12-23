@@ -6,6 +6,18 @@
 - The BIN reader in the shared core was rewritten: a quick first pass finds units, instances, the GPS time and the
   vehicle, then a single pass imports the samples and gathers the markers.
 - Samples are sent to PlotJuggler in batches of 4096 rows instead of one call per sample, which makes imports faster.
+- Embedded file names keep valid UTF-8 and a plain `%`. Only invalid bytes, control characters and a `%` followed by
+  two hex digits are shown as `%XX`.
+- Embedded files larger than 256 MiB are no longer left out.
+- A `FILE` record whose length exceeds its data field is ignored instead of being cut to fit.
+- An embedded file is either `OK` or `Cannot export`; the `Warning` status is gone. A file with no usable record is
+  listed as `Cannot export`.
+- An embedded file that lost a chunk can be exported up to the missing chunk. Before, it could not be exported at all.
+
+### Fixed
+- An embedded file that is logged several times, for example on every arming, is no longer a mix of all of them. The
+  largest version is used, and the status tooltip shows which one it is.
+- Exporting an embedded file creates its temporary file exclusively, so an existing file or link is never written into.
 
 ## [1.3.1] - 2026-12-15
 

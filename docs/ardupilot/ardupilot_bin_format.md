@@ -455,8 +455,8 @@ Labels: TimeUS,BT,BST,Maj,Min,Pat,FWT,GH,FWS,APJ,BU,FV
 ### 8.20 FILE — Embedded File Content
 
 ArduPilot can embed the contents of arbitrary on-vehicle files directly into the BIN
-stream using `FILE` messages. Each message carries a 64-byte chunk of one file; the
-receiver reassembles the original file from chunks ordered by `offset`.
+stream using `FILE` messages. Each message carries a chunk of up to 64 bytes of one file;
+the receiver reassembles the original file from these chunks.
 
 ```c
 struct PACKED log_File {
@@ -469,8 +469,9 @@ struct PACKED log_File {
 // Total: 3 + 16 + 4 + 1 + 64 = 88 bytes
 ```
 
-**Reassembly rule:** collect all `FILE` messages with the same `filename`, sort by
-`offset`, concatenate `data[0..length-1]` from each chunk in order.
+**Reassembly rule:** process `FILE` messages in log order and append `data[0..length-1]`
+while `offset` stays continuous. Do not sort all chunks by `offset`: the same file can be
+written several times in one log. See [file_decode_steps.md](file_decode_steps.md).
 
 #### Files logged automatically on arming
 

@@ -3,9 +3,8 @@
 #include "pj_drone_core/ardupilot/collectors/file_collector.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
-#include <iterator>
-#include <map>
 #include <utility>
 
 #include "pj_drone_core/ardupilot/walk/walk.hpp"
@@ -15,20 +14,59 @@ namespace pj_drone::ardupilot {
 
 namespace {
 
-constexpr size_t kMaxEmbeddedFileSize = size_t{256} * 1024 * 1024;
+// Length of the well-formed UTF-8 sequence (RFC 3629) starting at s[i], 0 if there is none.
+size_t utf8SequenceLength(std::string_view s, size_t i) {
+  const auto at = [&s](size_t k) { return static_cast<unsigned char>(s[k]); };
+  const unsigned char lead = at(i);
+  if (lead < 0x80) {
+    return 1;
+  }
+  size_t length = 0;
+  unsigned char low = 0x80;  // allowed range of the second byte
+  unsigned char high = 0xBF;
+  if (lead >= 0xC2 && lead <= 0xDF) {
+    length = 2;
+  } else if (lead >= 0xE0 && lead <= 0xEF) {
+    length = 3;
+    low = lead == 0xE0 ? 0xA0 : low;    // overlong
+    high = lead == 0xED ? 0x9F : high;  // surrogate
+  } else if (lead >= 0xF0 && lead <= 0xF4) {
+    length = 4;
+    low = lead == 0xF0 ? 0x90 : low;    // overlong
+    high = lead == 0xF4 ? 0x8F : high;  // above U+10FFFF
+  } else {
+    return 0;
+  }
+  if (i + length > s.size() || at(i + 1) < low || at(i + 1) > high) {
+    return 0;
+  }
+  for (size_t k = 2; k < length; k++) {
+    if (at(i + k) < 0x80 || at(i + k) > 0xBF) {
+      return 0;
+    }
+  }
+  return length;
+}
 
 std::string sanitizeFileName(std::string_view raw) {
   static constexpr char kHex[] = "0123456789ABCDEF";
+  const auto is_hex = [](char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; };
   std::string out;
   out.reserve(raw.size());
-  for (const char ch : raw) {
-    const auto u = static_cast<unsigned char>(ch);
-    if (u >= 0x20 && u <= 0x7E && u != '%') {
-      out += ch;
-    } else {
+  for (size_t i = 0; i < raw.size();) {
+    const auto u = static_cast<unsigned char>(raw[i]);
+    const size_t length = utf8SequenceLength(raw, i);
+    const bool control = (length == 1 && (u < 0x20 || u == 0x7F)) ||
+                         (length == 2 && u == 0xC2 && static_cast<unsigned char>(raw[i + 1]) < 0xA0);
+    const bool reads_like_escape = u == '%' && i + 2 < raw.size() && is_hex(raw[i + 1]) && is_hex(raw[i + 2]);
+    if (length == 0 || control || reads_like_escape) {
       out += '%';
       out += kHex[u >> 4];
       out += kHex[u & 0x0F];
+      i++;
+    } else {
+      out += raw.substr(i, length);
+      i += length;
     }
   }
   return out;
@@ -36,87 +74,20 @@ std::string sanitizeFileName(std::string_view raw) {
 
 }  // namespace
 
-std::vector<FileSegment> layoutEmbeddedFile(EmbeddedFile& file) {
-  // Offsets and sizes are 64-bit so offset + length cannot wrap on 32-bit targets.
-  struct Run {
-    uint64_t end;
-    size_t log_pos;
-  };
-  // Disjoint runs keyed by start; applying chunks in log order lets a later chunk replace earlier bytes.
-  std::map<uint64_t, Run> runs;
-  file.overlap_bytes = 0;
-  file.estimated_size = 0;
-
-  for (const FileChunk& c : file.chunks) {
-    const uint64_t start = c.offset;
-    const uint64_t end = start + c.length;
-    file.estimated_size = std::max<uint64_t>(file.estimated_size, start + c.declared_length);
-
-    auto it = runs.lower_bound(start);
-    if (it != runs.begin()) {
-      auto prev = std::prev(it);
-      if (prev->second.end > start) {
-        it = prev;
-      }
-    }
-    while (it != runs.end() && it->first < end) {
-      const uint64_t run_start = it->first;
-      const Run run = it->second;
-      it = runs.erase(it);
-      file.overlap_bytes += std::min(run.end, end) - std::max(run_start, start);
-      if (run_start < start) {
-        runs.emplace(run_start, Run{start, run.log_pos});
-      }
-      if (run.end > end) {
-        it = runs.emplace(end, Run{run.end, run.log_pos + static_cast<size_t>(end - run_start)}).first;
-        ++it;
-      }
-    }
-    runs[start] = Run{end, c.log_pos};
+uint64_t FileVersion::dataSize() const {
+  uint64_t size = 0;
+  for (const FileChunk& c : chunks) {
+    size += c.length;
   }
-
-  std::vector<FileSegment> segments;
-  uint64_t cursor = 0;
-  file.covered_bytes = 0;
-  file.gap_bytes = 0;
-  for (const auto& [start, run] : runs) {
-    if (start > cursor) {
-      segments.push_back({cursor, start - cursor, 0, true});
-      file.gap_bytes += start - cursor;
-    }
-    segments.push_back({start, run.end - start, run.log_pos, false});
-    file.covered_bytes += run.end - start;
-    cursor = run.end;
-  }
-  file.size = cursor;
-  return segments;
+  return size;
 }
 
-std::string embeddedFileDigest(const EmbeddedFile& file, const uint8_t* log, size_t log_length) {
+std::string fileVersionDigest(const FileVersion& version, const uint8_t* log, size_t log_length) {
   util::Sha256 hasher;
-  const auto put_u64 = [&hasher](uint64_t v) {
-    uint8_t bytes[8];
-    for (size_t i = 0; i < 8; i++) {
-      bytes[i] = static_cast<uint8_t>(v >> (8 * i));
-    }
-    hasher.update(bytes, sizeof(bytes));
-  };
-
-  put_u64(file.raw_name.size());
-  hasher.update(reinterpret_cast<const uint8_t*>(file.raw_name.data()), file.raw_name.size());
-  put_u64(file.chunks.size());
-  for (const FileChunk& c : file.chunks) {
+  for (const FileChunk& c : version.chunks) {
     if (c.log_pos > log_length || c.length > log_length - c.log_pos) {
       return {};
     }
-    const uint8_t fixed[6] = {
-        static_cast<uint8_t>(c.offset),
-        static_cast<uint8_t>(c.offset >> 8),
-        static_cast<uint8_t>(c.offset >> 16),
-        static_cast<uint8_t>(c.offset >> 24),
-        c.declared_length,
-        c.length};
-    hasher.update(fixed, sizeof(fixed));
     hasher.update(log + c.log_pos, c.length);
   }
   return hasher.hexDigest();
@@ -124,37 +95,37 @@ std::string embeddedFileDigest(const EmbeddedFile& file, const uint8_t* log, siz
 
 Action FileCollector::onRow(const RowView& row) {
   const std::string_view name = name_.read(row);
-  const uint8_t declared = length_.read(row);
-  const FieldLayout& data = data_.field(row);
-  const size_t stored = std::min<size_t>(declared, data.size);
-  if (name.empty() || stored == 0) {
+  if (name.empty()) {
     return Action::kContinue;
   }
-  FileChunk chunk;
-  chunk.offset = offset_.read(row);
-  chunk.declared_length = declared;
-  chunk.length = static_cast<uint8_t>(stored);
-  chunk.log_pos = row.logPosition() + data.offset;
-  chunks_[std::string(name)].push_back(chunk);
+  // Created before the length check, so a file with only unusable records is still listed.
+  std::vector<FileVersion>& versions = versions_by_name_[std::string(name)];
+  const uint8_t length = length_.read(row);
+  const FieldLayout& data = data_.field(row);
+  if (length == 0 || length > data.size) {
+    return Action::kContinue;
+  }
+
+  const uint32_t offset = offset_.read(row);
+  if (versions.empty() || offset != versions.back().next_offset) {
+    FileVersion& started = versions.emplace_back();
+    started.status = offset == 0 ? FileStatus::kOk : FileStatus::kError;
+    started.next_offset = offset;
+  }
+  FileVersion& current = versions.back();
+  current.chunks.push_back({row.logPosition() + data.offset, length});
+  current.next_offset += length;
   return Action::kContinue;
 }
 
 void FileCollector::finish(const WalkResult& result) {
-  for (auto& [name, chunks] : chunks_) {
-    EmbeddedFile file;
-    file.raw_name = name;
-    file.name = sanitizeFileName(name);
-    file.chunks = std::move(chunks);
-    layoutEmbeddedFile(file);
-    if (file.size > kMaxEmbeddedFileSize) {
-      continue;
+  for (auto& [name, versions] : versions_by_name_) {
+    for (FileVersion& version : versions) {
+      version.sha256 = fileVersionDigest(version, result.log.data, result.log.size);
     }
-    file.sha256 = embeddedFileDigest(file, result.log.data, result.log.size);
-    if (!file.sha256.empty()) {
-      files_.push_back(std::move(file));
-    }
+    files_.push_back({sanitizeFileName(name), std::move(versions)});
   }
-  chunks_.clear();
+  versions_by_name_.clear();
   std::sort(files_.begin(), files_.end(), [](const EmbeddedFile& a, const EmbeddedFile& b) { return a.name < b.name; });
 }
 

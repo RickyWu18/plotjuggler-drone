@@ -171,25 +171,30 @@ Data[64]  — chunk bytes
 
 The walk only records where each chunk lies in the log; nothing is copied into memory.
 
-- **Stored length** is `min(Length, size of Data)`.
-- **Overlapping chunks:** the one that appears later in the log wins.
-- **Gaps:** bytes no chunk provides. A file with gaps cannot be exported: missing bytes are never invented.
-- **Names** are escaped to printable ASCII (`%XX`, `%` itself included). Export rejects any name that could escape
-  the target folder or is invalid on common file systems.
-- Files larger than 256 MiB are not indexed.
-- **Export** streams the content back from the log. A SHA-256 of the FILE records, taken at scan time, must still
-  match before writing and again before the temporary file is moved into place, in case the log has changed.
+- **Versions:** the same file can be written several times in one log. In log order, a chunk that does not continue the
+  current version starts a new one. The largest version that starts at offset 0 is used. See
+  [file_decode_steps.md](file_decode_steps.md) for the rules.
+- **Bad records:** a record whose `Length` is 0 or exceeds the size of `Data` is filtered out. Bytes after
+  `Length` are not part of the file.
+- **Missing head:** a file with no version that starts at offset 0 is listed but cannot be exported: missing bytes are
+  never invented.
+- **Names** keep valid UTF-8. Invalid bytes, control characters and a `%` followed by two hex digits are escaped as
+  `%XX`. Export rejects any name that could escape the target folder or is invalid on common file systems.
+- **No size limit:** export writes only bytes the log holds, so a corrupt `Offset` never causes a large allocation.
+- **Export** streams the content back from the log. The SHA-256 of the content, taken at scan time, must still
+  match before writing and again before the temporary file is moved into place, in case the log has changed. The
+  temporary file is created exclusively, so an existing file or link is never written into.
 
 **Files typically embedded on every arming:**
 
 | Filename in BIN | Contents |
 |---|---|
-| `uarts.txt` | UART configuration |
-| `memory.txt` | Heap / memory statistics |
-| `threads.txt` | Active thread list |
-| `timers.txt` | Timer usage |
-| `hwdef.dat` | Hardware definition (board pinout) |
-| `storage.bin` | Raw parameter storage |
+| `@SYS/uarts.txt` | UART configuration |
+| `@SYS/memory.txt` | Heap / memory statistics |
+| `@SYS/threads.txt` | Active thread list |
+| `@SYS/timers.txt` | Timer usage |
+| `@ROMFS/hwdef.dat` | Hardware definition (board pinout) |
+| `@SYS/storage.bin` | Raw parameter storage |
 | `crash_dump.bin` | Crash dump from previous run (if present) |
 | `defaults.parm` | Compiled-in default parameters |
 

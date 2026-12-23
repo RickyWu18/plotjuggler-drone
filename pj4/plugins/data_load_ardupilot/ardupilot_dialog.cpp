@@ -16,6 +16,7 @@
 #include "pj_drone_core/ardupilot/tools/parameter_tools.hpp"
 #include "pj_drone_core/ardupilot/walk/walk.hpp"
 #include "pj_drone_core/io/mapped_file.hpp"
+#include "pj_drone_core/io/utf8_path.hpp"
 
 namespace ardupilot_detail {
 
@@ -23,8 +24,18 @@ namespace ap = pj_drone::ardupilot;
 
 namespace {
 
-std::filesystem::path pathFromUtf8(std::string_view s) {
-  return std::filesystem::path(std::u8string(s.begin(), s.end()));
+/// Why the file cannot be exported, then which version is used.
+std::string fileDetails(const ap::EmbeddedFile& file) {
+  const ap::FileVersion* version = ap::defaultVersion(file);
+  std::string details = ap::isSafeExportName(file.name) ? "" : "unsafe file name\n";
+  if (version == nullptr) {
+    return details + "no FILE record has a usable Length";
+  }
+  if (version->status == ap::FileStatus::kError) {
+    details += "the first " + std::to_string(version->next_offset - version->dataSize()) + " byte(s) are missing\n";
+  }
+  return details + "version " + std::to_string(version - file.versions.data() + 1) + " of " +
+         std::to_string(file.versions.size()) + " in this log";
 }
 
 }  // namespace
@@ -91,21 +102,12 @@ std::string ArdupilotDialog::widget_data() {
   std::vector<std::vector<std::string>> file_rows;
   file_rows.reserve(files_.size());
   for (const auto& f : files_) {
-    const char* label = "OK";
-    const auto check = ap::checkEmbeddedFile(f);
-    if (check.status == ap::FileStatus::kWarning) {
-      label = "Warning";
-    } else if (check.status == ap::FileStatus::kCannotExport) {
-      label = "Cannot export";
-    }
-    file_rows.push_back({f.name, std::to_string(f.size) + " bytes", std::to_string(f.covered_bytes) + " bytes", label});
-    std::string details;
-    for (const auto& line : check.details) {
-      details += (details.empty() ? "" : "\n") + line;
-    }
-    if (!details.empty()) {
-      wd.setCellTooltip("tableFiles", static_cast<int>(file_rows.size()) - 1, 3, details);
-    }
+    const ap::FileVersion* version = ap::defaultVersion(f);
+    const char* label = ap::canExport(f.name, version) ? "OK" : "Cannot export";
+    const uint64_t size = version != nullptr ? version->next_offset : 0;
+    const uint64_t data_size = version != nullptr ? version->dataSize() : 0;
+    file_rows.push_back({f.name, std::to_string(size) + " bytes", std::to_string(data_size) + " bytes", label});
+    wd.setCellTooltip("tableFiles", static_cast<int>(file_rows.size()) - 1, 3, fileDetails(f));
   }
   wd.setTableHeaders("tableFiles", {"Filename", "Size", "Data", "Status"});
   wd.setTableRows("tableFiles", file_rows);
@@ -115,7 +117,7 @@ std::string ArdupilotDialog::widget_data() {
   bool any_exportable = false;
   bool selected_exportable = false;
   for (const auto& f : files_) {
-    if (ap::checkEmbeddedFile(f).status == ap::FileStatus::kCannotExport) {
+    if (!ap::canExport(f.name, ap::defaultVersion(f))) {
       continue;
     }
     any_exportable = true;
@@ -190,12 +192,12 @@ bool ArdupilotDialog::onFileSelected(std::string_view name, std::string_view pat
   }
   // The save picker does not append the filter's extension, so add ".param" when missing.
   std::string out_path(path);
-  auto fs_path = pathFromUtf8(out_path);
+  auto fs_path = pj_drone::io::pathFromUtf8(out_path);
   std::string ext = fs_path.extension().string();
   std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return std::tolower(c); });
   if (ext != ".param") {
     out_path += ".param";
-    fs_path = pathFromUtf8(out_path);
+    fs_path = pj_drone::io::pathFromUtf8(out_path);
   }
   // Only the rows currently shown (search filter applied) are exported.
   if (ap::writeParamFile(fs_path, visible_params_)) {
@@ -225,9 +227,7 @@ bool ArdupilotDialog::onFolderSelected(std::string_view name, std::string_view p
     return false;
   }
   // Files flagged "Cannot export" are already explained in the table; skip them instead of re-reporting.
-  std::erase_if(to_export, [](const ap::EmbeddedFile* f) {
-    return ap::checkEmbeddedFile(*f).status == ap::FileStatus::kCannotExport;
-  });
+  std::erase_if(to_export, [](const ap::EmbeddedFile* f) { return !ap::canExport(f->name, ap::defaultVersion(*f)); });
   if (to_export.empty()) {
     return false;
   }
@@ -237,7 +237,7 @@ bool ArdupilotDialog::onFolderSelected(std::string_view name, std::string_view p
   for (const auto* file : to_export) {
     pending_names_.push_back(file->name);
   }
-  pending_conflicts_ = ap::findExportConflicts(to_export, pathFromUtf8(pending_dir_));
+  pending_conflicts_ = ap::findExportConflicts(pending_names_, pj_drone::io::pathFromUtf8(pending_dir_));
   status_.clear();
   if (pending_conflicts_.empty()) {
     runPendingExport(ap::OverwritePolicy::kOverwrite);  // nothing to overwrite, so the policy does not matter
@@ -277,16 +277,17 @@ void ArdupilotDialog::clearPendingExport() {
 }
 
 void ArdupilotDialog::runPendingExport(ap::OverwritePolicy policy) {
-  std::vector<const ap::EmbeddedFile*> to_export;
+  std::vector<ap::ExportItem> to_export;
   for (const auto& file : files_) {
     if (std::find(pending_names_.begin(), pending_names_.end(), file.name) != pending_names_.end()) {
-      to_export.push_back(&file);
+      to_export.push_back({file.name, ap::defaultVersion(file)});  // not null: only exportable files are pending
     }
   }
   const std::string dir = pending_dir_;
   clearPendingExport();
 
-  const auto result = ap::exportEmbeddedFiles(pathFromUtf8(filepath_), to_export, pathFromUtf8(dir), policy);
+  const auto result = ap::exportEmbeddedFiles(
+      pj_drone::io::pathFromUtf8(filepath_), to_export, pj_drone::io::pathFromUtf8(dir), policy);
   status_ = "Exported " + std::to_string(result.exported) + " file(s) to:\n" + dir;
   if (!result.skipped.empty()) {
     status_ += "\n\nSkipped (already exist):";
@@ -300,12 +301,6 @@ void ArdupilotDialog::runPendingExport(ap::OverwritePolicy policy) {
       status_ += "\n" + failed.name + " - " + failed.reason;
     }
   }
-  if (!result.warnings.empty()) {
-    status_ += "\n\nWarnings:";
-    for (const auto& warning : result.warnings) {
-      status_ += "\n" + warning;
-    }
-  }
 }
 
 void ArdupilotDialog::setModeConfig(const std::string& path) {
@@ -316,7 +311,7 @@ void ArdupilotDialog::setModeConfig(const std::string& path) {
     return;
   }
   // A file that cannot be used is reported in the dialog and the import falls back to the built-in tables.
-  auto result = loadModeOverrides(pathFromUtf8(path));
+  auto result = loadModeOverrides(pj_drone::io::pathFromUtf8(path));
   mode_config_error_ = std::move(result.error);
   mode_overrides_ = std::move(result.overrides);
 }
@@ -339,7 +334,7 @@ void ArdupilotDialog::setLogMetadata(const std::string& path) {
     return;
   }
   // A file that cannot be used is reported in the dialog and the import falls back to the built-in descriptions.
-  auto result = loadLogMetadata(pathFromUtf8(path));
+  auto result = loadLogMetadata(pj_drone::io::pathFromUtf8(path));
   if (result.error.empty()) {
     log_metadata_ = std::move(result.metadata);
   } else {
@@ -388,7 +383,7 @@ void ArdupilotDialog::scanFile() {
 
   pj_drone::io::MappedFile file;
   std::string error;
-  if (!file.open(pathFromUtf8(filepath_), &error)) {
+  if (!file.open(pj_drone::io::pathFromUtf8(filepath_), &error)) {
     status_ = "ArduPilot: " + error + ": " + filepath_;
     refilterParameters();
     return;

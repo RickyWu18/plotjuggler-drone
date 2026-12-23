@@ -14,7 +14,6 @@
 #include "pj_drone_core/ardupilot/collectors/vehicle_collector.hpp"
 #include "pj_drone_core/ardupilot/decode.hpp"
 #include "pj_drone_core/ardupilot/prescan.hpp"
-#include "pj_drone_core/ardupilot/tools/embedded_file_tools.hpp"
 #include "pj_drone_core/ardupilot/walk/field_binding.hpp"
 #include "pj_drone_core/ardupilot/walk/walk.hpp"
 
@@ -322,7 +321,7 @@ TEST(Collectors, ArmAndModeTimestampsMoveByTheOffsetGivenToTake) {
   EXPECT_EQ(modes.take(kOffset, nullptr)[0].time_ns, 2'000'000'000 + kOffset);
 }
 
-TEST(Collectors, EmbeddedFilesAreIndexedAndTheirContentStreamsFromTheLog) {
+TEST(Collectors, EmbeddedFilesAreIndexedByWhereTheirContentLiesInTheLog) {
   bb::Bytes log;
   defineAll(log);
   file(log, "a.txt", 0, "Hello, ");
@@ -334,29 +333,27 @@ TEST(Collectors, EmbeddedFilesAreIndexedAndTheirContentStreamsFromTheLog) {
   ASSERT_EQ(files.size(), 2u);
   const EmbeddedFile& a = files[0];
   EXPECT_EQ(a.name, "a.txt");
-  EXPECT_EQ(a.size, 12u);
-  EXPECT_EQ(a.gap_bytes, 0u);
-  EXPECT_EQ(a.sha256.size(), 64u);
+  ASSERT_EQ(a.versions.size(), 1u);
+  EXPECT_EQ(a.versions[0].dataSize(), 12u);
+  EXPECT_EQ(a.versions[0].sha256.size(), 64u);
 
   std::string content;
-  EXPECT_TRUE(streamEmbeddedFile(a, log.data(), log.size(), [&](const uint8_t* p, size_t n) {
-    content.append(reinterpret_cast<const char*>(p), n);
-    return true;
-  }));
+  for (const FileChunk& c : a.versions[0].chunks) {
+    content.append(reinterpret_cast<const char*>(log.data()) + c.log_pos, c.length);
+  }
   EXPECT_EQ(content, "Hello, world");
 }
 
-TEST(Collectors, AFileWithAGapCannotBeStreamed) {
+TEST(Collectors, AFileWithoutItsHeadIsMarkedAsAnError) {
   bb::Bytes log;
   defineAll(log);
-  file(log, "a.txt", 0, "abc");
   file(log, "a.txt", 10, "def");
   FileCollector collector;
   walkLog(log, {&collector});
   const std::vector<EmbeddedFile> files = collector.take();
   ASSERT_EQ(files.size(), 1u);
-  EXPECT_EQ(files[0].gap_bytes, 7u);
-  EXPECT_FALSE(streamEmbeddedFile(files[0], log.data(), log.size(), [](const uint8_t*, size_t) { return true; }));
+  ASSERT_EQ(files[0].versions.size(), 1u);
+  EXPECT_EQ(files[0].versions[0].status, FileStatus::kError);
 }
 
 // ---- Collectors next to a decode ----
