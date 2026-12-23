@@ -42,11 +42,7 @@ bool isReservedDeviceName(const std::string& component) {
 }
 
 bool isSafeComponent(const std::string& c) {
-  if (c.empty() || c == "." || c == ".." || c.size() > kMaxComponentLength) {
-    return false;
-  }
-  // A trailing dot or space is silently dropped by Windows, so "x." would alias "x".
-  if (c.back() == '.' || c.back() == ' ') {
+  if (c.empty() || c.size() > kMaxComponentLength) {
     return false;
   }
   for (const char ch : c) {
@@ -71,7 +67,9 @@ std::optional<std::filesystem::path> safeRelativePath(std::string_view name) {
     if (end == std::string_view::npos) {
       end = name.size();
     }
-    const std::string component(name.substr(start, end - start));
+    std::string component(name.substr(start, end - start));
+    // Windows drops trailing dots and spaces, so drop them everywhere. "." and ".." become empty and are rejected.
+    component.erase(component.find_last_not_of(". ") + 1);
     if (!isSafeComponent(component)) {
       return std::nullopt;
     }

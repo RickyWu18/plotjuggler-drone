@@ -23,6 +23,8 @@
 - An embedded file that lost a chunk can be exported up to the missing chunk. Before, it could not be exported at all.
 
 ### Fixed
+- An embedded file whose name ends with a dot or a space can be exported; the dot or space is removed. This happens when
+  the 16-byte name field of the log cuts a longer name, such as `follow_target_a.lua`, right after the dot.
 - An embedded file that is logged several times, for example on every arming, is no longer a mix of all of them.
 - Exporting an embedded file creates its temporary file exclusively, so an existing file or link is never written into.
 

@@ -130,8 +130,11 @@ TEST(EmbeddedFileToolsNew, IsSafeExportNameRejectsUnsafeNames) {
         "con",
         "NUL.txt",
         "lpt1",
-        "x.",
-        "x ",
+        ".. /evil.bin",
+        "a/. ./x",
+        "...",
+        " ",
+        "con.",
         "a<b",
         "a|b",
         "a?b",
@@ -141,6 +144,26 @@ TEST(EmbeddedFileToolsNew, IsSafeExportNameRejectsUnsafeNames) {
   }
   EXPECT_FALSE(isSafeExportName(fs::absolute("evil_abs.bin").string()));
   EXPECT_FALSE(isSafeExportName(std::string("nul\0x", 5)));
+}
+
+TEST_F(ExportFixtureNew, TrailingDotsAndSpacesAreRemovedFromTheTarget) {
+  // The 16-byte FileName field cuts "follow_target_a.lua" right after the dot.
+  const auto files = scan({{"follow_target_a.", "lua"}, {"dir. /x. .", "nested"}});
+  const auto result = exportEmbeddedFiles(log_path, defaultItems(files), root / "out", OverwritePolicy::kOverwrite);
+  EXPECT_EQ(result.exported, 2U);
+  EXPECT_TRUE(result.failed.empty());
+  EXPECT_EQ(readAll(root / "out" / "follow_target_a"), "lua");
+  EXPECT_EQ(readAll(root / "out" / "dir" / "x"), "nested");
+  EXPECT_EQ(findExportConflicts({"follow_target_a."}, root / "out"), std::vector<std::string>{"follow_target_a."});
+}
+
+TEST_F(ExportFixtureNew, NamesThatDifferOnlyInTrailingDotsAreReportedNotOverwritten) {
+  const auto files = scan({{"x", "one"}, {"x.", "two"}});
+  ASSERT_EQ(files.size(), 2U);
+  const auto result = exportEmbeddedFiles(log_path, defaultItems(files), root / "out", OverwritePolicy::kOverwrite);
+  EXPECT_EQ(result.exported, 0U);
+  EXPECT_EQ(result.failed.size(), 2U);
+  EXPECT_FALSE(fs::exists(root / "out" / "x"));
 }
 
 TEST_F(ExportFixtureNew, UnsafeNameIsReportedAndNothingEscapes) {

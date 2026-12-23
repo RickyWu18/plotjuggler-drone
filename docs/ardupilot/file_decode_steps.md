@@ -59,8 +59,8 @@ the files from the beginning, and the log can end at any time.
   out versions without their head, and files with no version left.
 - Export only a version that starts at `offset` 0.
 - Do not use `filename` directly as an output path. Escape invalid bytes and control
-  characters, and reject any name that could leave the target folder or is invalid on
-  common file systems.
+  characters, remove dots and spaces at the end of each path component, and reject any name
+  that could leave the target folder or is invalid on common file systems.
 
 | Status | Condition |
 |---|---|
