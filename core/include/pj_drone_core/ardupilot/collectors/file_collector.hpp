@@ -36,7 +36,7 @@ struct EmbeddedFile {
   // Valid UTF-8: invalid bytes, control characters and a '%' that reads like an escape become %XX, so distinct names in
   // the log never collide.
   std::string name;
-  std::vector<FileVersion> versions;  // in log order; empty if no record was usable
+  std::vector<FileVersion> versions;  // in log order, without repeated content; empty if no record was usable
 };
 
 // SHA-256 of the content as read from `log` now; empty if a chunk lies outside it.

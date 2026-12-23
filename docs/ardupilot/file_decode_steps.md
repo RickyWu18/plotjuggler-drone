@@ -9,7 +9,7 @@ For reassembly rules, this document takes precedence.
 1. Read every `FILE` packet in log order. Order is defined by position in the log.
 2. Assign each chunk to a version of its `filename` using the rules in section 2.
    Use only the first `length` bytes of `data`.
-3. After reading the whole log, select one version per `filename` (section 3).
+3. After reading the whole log, select the default version of each `filename` (section 3).
 4. List every `filename`, and export only versions that start at `offset` 0 (section 4).
 
 Do not collect all chunks first and sort them by `offset`. That mixes different
@@ -35,12 +35,14 @@ chunk. Apply the first rule that matches:
 - A version whose first chunk has `offset != 0` has lost its head. It cannot be exported.
 - Rule 1 does not change the current version. If the filtered chunk left a hole, the next
   chunk does not match `expected` and starts a new version.
+- After the whole log is read, versions of a `filename` with the same SHA-256 are reduced to
+  the latest one. Versions with and without their head are compared separately.
 - `length < 64` has no special meaning. It does not reliably mark the end of the file.
 
 ## 3. Version selection
 
-All versions are kept, and the caller decides which one to export. By default, select one
-version per `filename`:
+All versions with different content are kept, and the caller decides which one to export.
+By default, select one version per `filename`:
 
 1. If there are versions that start at `offset` 0, select the largest one. If several have
    the same size, select the latest one.
@@ -52,7 +54,9 @@ the files from the beginning, and the log can end at any time.
 
 ## 4. Listing and export
 
-- List every `filename` once. Show which version was selected and how many there are.
+- List every `filename` once. Show which version was selected and how many there are. In PJ4
+  the user can select another version; only the selected one is exported. PJ4 leaves
+  out versions without their head, and files with no version left.
 - Export only a version that starts at `offset` 0.
 - Do not use `filename` directly as an output path. Escape invalid bytes and control
   characters, and reject any name that could leave the target folder or is invalid on
@@ -61,7 +65,7 @@ the files from the beginning, and the log can end at any time.
 | Status | Condition |
 |---|---|
 | `OK` | The selected version starts at `offset` 0, and the file name is safe |
-| `Cannot export` | No version starts at `offset` 0, no valid chunk, or unsafe file name |
+| `Cannot export` | The selected version does not start at `offset` 0, no valid chunk, or unsafe file name |
 
 `OK` means continuous from `offset` 0. It does not guarantee that the file was written to
 its end.

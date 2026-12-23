@@ -72,7 +72,7 @@ TEST(FileCollector, AChunkThatContinuesIsAppendedEvenAfterAShortOne) {
   EXPECT_EQ(content(&files[0].versions[0], log), std::string(64, 'x') + "abcdef");
 }
 
-TEST(FileCollector, EveryVersionIsKeptInLogOrder) {
+TEST(FileCollector, VersionsWithDifferentContentAreKeptInLogOrder) {
   bb::Bytes log = fileFormat();
   chunk(log, "a.txt", 0, "AAAA");
   chunk(log, "a.txt", 4, "AAAA");
@@ -87,6 +87,35 @@ TEST(FileCollector, EveryVersionIsKeptInLogOrder) {
   EXPECT_EQ(versions[2].status, FileStatus::kError);
   EXPECT_EQ(versions[2].dataSize(), 4u);
   EXPECT_EQ(versions[2].next_offset, 24u);
+}
+
+TEST(FileCollector, OnlyTheLatestOfTheVersionsWithTheSameContentIsKept) {
+  bb::Bytes log = fileFormat();
+  chunk(log, "a.txt", 0, "same");
+  chunk(log, "a.txt", 0, "x");
+  chunk(log, "a.txt", 0, "same");
+  chunk(log, "a.txt", 0, "y");
+  const size_t before_other_file = log.size();
+  chunk(log, "b.txt", 0, "same");
+  const std::vector<EmbeddedFile> files = collect(log);
+  ASSERT_EQ(files.size(), 2u);
+  const std::vector<FileVersion>& versions = files[0].versions;
+  ASSERT_EQ(versions.size(), 3u);
+  EXPECT_EQ(content(&versions[0], log), "x");
+  EXPECT_EQ(content(&versions[1], log), "same");
+  EXPECT_EQ(content(&versions[2], log), "y");
+  ASSERT_EQ(files[1].versions.size(), 1u);
+  EXPECT_GT(files[1].versions[0].chunks.at(0).log_pos, before_other_file);
+}
+
+TEST(FileCollector, AVersionWithoutItsHeadNeverReplacesOneWithTheSameContent) {
+  bb::Bytes log = fileFormat();
+  chunk(log, "a.txt", 0, "same");
+  chunk(log, "a.txt", 64, "same");
+  const std::vector<EmbeddedFile> files = collect(log);
+  ASSERT_EQ(files.size(), 1u);
+  ASSERT_EQ(files[0].versions.size(), 2u);
+  EXPECT_EQ(files[0].versions[0].status, FileStatus::kOk);
 }
 
 TEST(FileCollector, AJumpInOffsetKeepsThePartBeforeIt) {

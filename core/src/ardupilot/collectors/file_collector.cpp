@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <set>
 #include <utility>
 
 #include "pj_drone_core/ardupilot/walk/walk.hpp"
@@ -72,6 +73,15 @@ std::string sanitizeFileName(std::string_view raw) {
   return out;
 }
 
+// Keeps only the latest of the versions with the same content. One without its head never replaces one that has it.
+void removeRepeatedContent(std::vector<FileVersion>& versions) {
+  std::set<std::pair<FileStatus, std::string>> seen;
+  const auto removed = std::remove_if(versions.rbegin(), versions.rend(), [&seen](const FileVersion& version) {
+    return !seen.emplace(version.status, version.sha256).second;
+  });
+  versions.erase(versions.begin(), removed.base());
+}
+
 }  // namespace
 
 uint64_t FileVersion::dataSize() const {
@@ -123,6 +133,7 @@ void FileCollector::finish(const WalkResult& result) {
     for (FileVersion& version : versions) {
       version.sha256 = fileVersionDigest(version, result.log.data, result.log.size);
     }
+    removeRepeatedContent(versions);
     files_.push_back({sanitizeFileName(name), std::move(versions)});
   }
   versions_by_name_.clear();

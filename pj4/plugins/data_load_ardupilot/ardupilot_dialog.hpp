@@ -55,6 +55,8 @@ class ArdupilotDialog : public PJ::DialogPluginTyped {
   bool onClicked(std::string_view name) override;
 
  private:
+  std::optional<size_t> viewedFile() const;
+  size_t versionIndex(size_t file) const;
   void runPendingExport(pj_drone::ardupilot::OverwritePolicy policy);
   void clearPendingExport();
   void scanFile();
@@ -78,7 +80,9 @@ class ArdupilotDialog : public PJ::DialogPluginTyped {
   pj_drone::ardupilot::VehicleType vehicle_ = pj_drone::ardupilot::VehicleType::kUnknown;  // of the scanned log
 
   std::vector<pj_drone::ardupilot::Parameter> params_;
-  std::vector<pj_drone::ardupilot::EmbeddedFile> files_;
+  std::vector<pj_drone::ardupilot::EmbeddedFile> files_;  // only versions, and files, whose chunks are usable
+  // The version of each of files_ to export, same order.
+  std::vector<pj_drone::ardupilot::ExportItem> file_choices_;
   std::vector<pj_drone::ardupilot::LogMessage> messages_;
 
   std::string filter_text_;
