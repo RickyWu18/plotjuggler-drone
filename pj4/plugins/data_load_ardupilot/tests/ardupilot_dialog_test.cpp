@@ -10,7 +10,8 @@
 #include <iterator>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <vector>
+
+#include "ardupilot/bin_builder.hpp"  // from core/tests
 
 namespace {
 
@@ -20,20 +21,11 @@ using nlohmann::json;
 class LogBuilder {
  public:
   LogBuilder() {
-    bytes_ = {0xA3, 0x95, 128, 162, 88};
-    putString("FILE", 4);
-    putString("NIBZ", 16);
-    putString("FileName,Offset,Length,Data", 64);
+    bin_builder_new::fileFormat(bytes_);
   }
 
   LogBuilder& chunk(const std::string& name, uint32_t offset, const std::string& data) {
-    bytes_.insert(bytes_.end(), {0xA3, 0x95, 162});
-    putString(name, 16);
-    for (int i = 0; i < 4; i++) {
-      bytes_.push_back(static_cast<uint8_t>(offset >> (8 * i)));
-    }
-    bytes_.push_back(static_cast<uint8_t>(data.size()));
-    putString(data, 64);
+    bin_builder_new::fileChunk(bytes_, name, offset, data);
     return *this;
   }
 
@@ -43,13 +35,7 @@ class LogBuilder {
   }
 
  private:
-  void putString(const std::string& s, size_t width) {
-    for (size_t i = 0; i < width; i++) {
-      bytes_.push_back(i < s.size() ? static_cast<uint8_t>(s[i]) : uint8_t{0});
-    }
-  }
-
-  std::vector<uint8_t> bytes_;
+  bin_builder_new::Bytes bytes_;
 };
 
 std::string readAll(const fs::path& path) {

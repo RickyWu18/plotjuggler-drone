@@ -14,6 +14,7 @@ using Bytes = std::vector<uint8_t>;
 constexpr uint8_t kUnitType = 200;
 constexpr uint8_t kMultType = 201;
 constexpr uint8_t kFmtuType = 202;
+constexpr uint8_t kFileType = 203;
 
 template <typename T>
 void put(Bytes& out, T v) {
@@ -71,6 +72,25 @@ inline void fmtu(Bytes& out, uint8_t fmt_type, const std::string& unit_ids, cons
   put<uint8_t>(out, fmt_type);
   putStr(out, unit_ids, 16);
   putStr(out, mult_ids, 16);
+}
+
+/// FMT row of the FILE message, as ArduPilot writes it.
+inline void fileFormat(Bytes& out) {
+  fmt(out, kFileType, 3 + 8 + 16 + 4 + 1 + 64, "FILE", "QNIBZ", "TimeUS,FileName,Offset,Length,Data");
+}
+
+/// One chunk of an embedded file. `declared` is the Length field, for records where it does not match `data`.
+inline void fileChunk(Bytes& out, const std::string& name, uint32_t offset, const std::string& data, uint8_t declared) {
+  header(out, kFileType);
+  put<uint64_t>(out, 1);
+  putStr(out, name, 16);
+  put<uint32_t>(out, offset);
+  put<uint8_t>(out, declared);
+  putStr(out, data, 64);
+}
+
+inline void fileChunk(Bytes& out, const std::string& name, uint32_t offset, const std::string& data) {
+  fileChunk(out, name, offset, data, static_cast<uint8_t>(data.size()));
 }
 
 }  // namespace bin_builder_new

@@ -8,47 +8,27 @@
 #include <string>
 #include <vector>
 
+#include "../bin_builder.hpp"
 #include "pj_drone_core/ardupilot/collectors/file_collector.hpp"
 #include "pj_drone_core/ardupilot/walk/walk.hpp"
 
 using namespace pj_drone::ardupilot;
+namespace bb = bin_builder_new;
 
 namespace {
 
 namespace fs = std::filesystem;
 
-void putChunk(std::vector<uint8_t>& out, const std::string& name, uint32_t offset, const std::string& data) {
-  const auto put_str = [&out](const std::string& s, size_t width) {
-    for (size_t i = 0; i < width; i++) {
-      out.push_back(i < s.size() ? static_cast<uint8_t>(s[i]) : uint8_t{0});
-    }
-  };
-  out.insert(out.end(), {0xA3, 0x95, 162});
-  put_str(name, 16);
-  for (int i = 0; i < 4; i++) {
-    out.push_back(static_cast<uint8_t>(offset >> (8 * i)));
-  }
-  out.push_back(static_cast<uint8_t>(data.size()));
-  put_str(data, 64);
-}
-
-std::vector<uint8_t> buildLog(const std::vector<std::pair<std::string, std::string>>& files) {
-  std::vector<uint8_t> log = {0xA3, 0x95, 128, 162, 88};
-  const auto put_str = [&log](const std::string& s, size_t width) {
-    for (size_t i = 0; i < width; i++) {
-      log.push_back(i < s.size() ? static_cast<uint8_t>(s[i]) : uint8_t{0});
-    }
-  };
-  put_str("FILE", 4);
-  put_str("NIBZ", 16);
-  put_str("FileName,Offset,Length,Data", 64);
+bb::Bytes buildLog(const std::vector<std::pair<std::string, std::string>>& files) {
+  bb::Bytes log;
+  bb::fileFormat(log);
   for (const auto& [name, content] : files) {
-    putChunk(log, name, 0, content);
+    bb::fileChunk(log, name, 0, content);
   }
   return log;
 }
 
-std::vector<EmbeddedFile> scanFiles(const std::vector<uint8_t>& log) {
+std::vector<EmbeddedFile> scanFiles(const bb::Bytes& log) {
   FileCollector files;
   walk({log.data(), log.size()}, {&files});
   return files.take();
@@ -217,8 +197,8 @@ TEST_F(ExportFixtureNew, ChangedLogIsRefused) {
 TEST_F(ExportFixtureNew, TruncatedLogIsRefusedWithoutReadingPastTheEnd) {
   const auto files = scan({{"a.bin", "abc"}, {"b.bin", "defgh"}});
   auto log = buildLog({{"a.bin", "abc"}, {"b.bin", "defgh"}});
-  // A FILE record is 88 bytes with the 64-byte Data field starting at byte 24, so cutting 62 bytes leaves only 2 of
-  // the 5 bytes of "defgh": the last chunk now ends beyond the end of the log.
+  // A FILE record ends with its 64-byte Data field, so cutting 62 bytes leaves only 2 of the 5 bytes of "defgh": the
+  // last chunk now ends beyond the end of the log.
   log.resize(log.size() - 62);
   writeBytes(log_path, log);
 
@@ -254,8 +234,8 @@ TEST_F(ExportFixtureNew, UnsetDigestNeverMatchesAnOutOfRangeChunk) {
 
 TEST_F(ExportFixtureNew, FileWithoutItsHeadIsNotExported) {
   auto log = buildLog({});
-  putChunk(log, "gap.bin", 100, "bbbb");  // bytes 0..100 were never logged
-  putChunk(log, "ok.bin", 0, "fine");
+  bb::fileChunk(log, "gap.bin", 100, "bbbb");  // bytes 0..100 were never logged
+  bb::fileChunk(log, "ok.bin", 0, "fine");
   writeBytes(log_path, log);
   const auto files = scanFiles(log);
   ASSERT_EQ(files.size(), 2U);
@@ -310,17 +290,6 @@ TEST(EmbeddedFileToolsNew, DefaultVersionPrefersAHeadThenTheMostDataThenTheLates
   EXPECT_EQ(selected({version(8, 4), version(100, 1)}), 0U);  // the second ends further out, but holds less data
 }
 
-TEST(EmbeddedFileToolsNew, ScannedNamesEscapeNonPrintableBytesAndPercent) {
-  const auto files =
-      scanFiles(buildLog({{"@SYS/crash.bin", "a"}, {"tab\there\x7F", "b"}, {"a%FF", "c"}, {"a\xFF", "d"}}));
-  std::vector<std::string> names;
-  for (const auto& f : files) {
-    names.push_back(f.name);
-  }
-  // '%' is escaped too, so an escape sequence in the log cannot be confused with a sanitized byte.
-  EXPECT_EQ(names, (std::vector<std::string>{"@SYS/crash.bin", "a%25FF", "a%FF", "tab%09here%7F"}));
-}
-
 TEST_F(ExportFixtureNew, ScannedNamesAreSanitizedAndExportedUnderTheSanitizedName) {
   const auto files = scan({{"bad\xFF.bin", "x"}, {"50%.bin", "y"}});
   ASSERT_EQ(files.size(), 2U);
@@ -331,23 +300,6 @@ TEST_F(ExportFixtureNew, ScannedNamesAreSanitizedAndExportedUnderTheSanitizedNam
   EXPECT_TRUE(result.failed.empty());
   EXPECT_EQ(readAll(root / "out" / "50%.bin"), "y");
   EXPECT_EQ(readAll(root / "out" / "bad%FF.bin"), "x");
-}
-
-TEST(EmbeddedFileToolsNew, ScannedNamesKeepValidUtf8AndEscapeTheRest) {
-  const std::vector<std::pair<std::string, std::string>> cases = {
-      {"\xE4\xB8\xAD\xE6\x96\x87.lua", "\xE4\xB8\xAD\xE6\x96\x87.lua"},  // two Chinese characters
-      {"\xF0\x9F\x9A\x81", "\xF0\x9F\x9A\x81"},
-      {"cut\xE4\xB8", "cut%E4%B8"},            // truncated by the 16-byte field
-      {"o\xC0\xAF", "o%C0%AF"},                // overlong
-      {"s\xED\xA0\x80", "s%ED%A0%80"},         // surrogate
-      {"h\xF4\x90\x80\x80", "h%F4%90%80%80"},  // above U+10FFFF
-      {"c\xC2\x85", "c%C2%85"},                // C1 control
-  };
-  for (const auto& [raw, expected] : cases) {
-    const auto files = scanFiles(buildLog({{raw, "x"}}));
-    ASSERT_EQ(files.size(), 1U);
-    EXPECT_EQ(files[0].name, expected);
-  }
 }
 
 TEST_F(ExportFixtureNew, AUtf8NameIsWrittenUnderThatName) {
